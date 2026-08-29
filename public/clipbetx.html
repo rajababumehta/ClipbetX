@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="ne">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>clipbetX | नेपाल गेम</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg: #050d1a;
+      --card: #0c1a2e;
+      --primary: #00e5ff;
+      --gold: #ffd700;
+      --text: #e0f7fa;
+      --muted: #7a9bb8;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(30px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-12px); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 15px rgba(0, 229, 255, 0.3); }
+      50% { box-shadow: 0 0 30px rgba(0, 229, 255, 0.6); }
+    }
+    @keyframes gradientShift {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    @keyframes scaleIn {
+      from { opacity: 0; transform: scale(0.9); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .animate {
+      animation: fadeUp 0.7s ease forwards;
+    }
+
+    header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1000;
+      background: rgba(5, 13, 26, 0.92);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(0, 229, 255, 0.15);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .logo {
+      font-size: 1.55rem;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--primary), var(--gold));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: 1px;
+    }
+
+    .header-btns {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      padding: 10px 18px;
+      border-radius: 50px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border: none;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .btn-outline {
+      background: transparent;
+      border: 1.5px solid var(--primary);
+      color: var(--primary);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), #00b8d4);
+      color: #001018;
+      box-shadow: 0 4px 18px rgba(0, 229, 255, 0.35);
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .hero {
+      min-height: 100vh;
+      padding: 100px 18px 50px;
+      background: radial-gradient(circle at 70% 10%, #0a2a4a 0%, var(--bg) 55%);
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      width: 300px;
+      height: 300px;
+      background: radial-gradient(circle, rgba(0, 229, 255, 0.12), transparent 70%);
+      top: -80px;
+      right: -80px;
+      animation: float 6s ease-in-out infinite;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(0, 229, 255, 0.12);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      color: var(--primary);
+      padding: 6px 16px;
+      border-radius: 50px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+      animation: pulseGlow 2.5s infinite;
+    }
+
+    .hero h1 {
+      font-size: 2.35rem;
+      font-weight: 800;
+      line-height: 1.2;
+      margin-bottom: 14px;
+      background: linear-gradient(90deg, #fff, var(--primary), var(--gold));
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: gradientShift 4s ease infinite;
+    }
+
+    .hero p {
+      font-size: 1.05rem;
+      color: var(--muted);
+      max-width: 340px;
+      margin: 0 auto 22px;
+    }
+
+    .timer-box {
+      background: linear-gradient(145deg, #0c2238, #081828);
+      border: 1px solid rgba(0, 229, 255, 0.25);
+      border-radius: 16px;
+      padding: 16px;
+      margin: 0 auto 28px;
+      max-width: 340px;
+      animation: scaleIn 0.6s ease 0.3s both;
+    }
+
+    .timer-title {
+      font-size: 0.9rem;
+      color: var(--gold);
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+
+    .timer {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .timer-unit {
+      background: rgba(0, 229, 255, 0.1);
+      border-radius: 10px;
+      padding: 10px 12px;
+      min-width: 60px;
+    }
+
+    .timer-num {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--primary);
+      display: block;
+    }
+
+    .timer-label {
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .hero-stats {
+      display: flex;
+      justify-content: center;
+      gap: 22px;
+      margin: 24px 0 32px;
+      flex-wrap: wrap;
+    }
+
+    .stat-num {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: var(--gold);
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .hero-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 320px;
+      margin: 0 auto;
+    }
+
+    .hero-btns .btn {
+      width: 100%;
+      padding: 15px;
+      font-size: 1.05rem;
+    }
+
+    section {
+      padding: 45px 18px;
+    }
+
+    .section-title {
+      text-align: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-bottom: 24px;
+      color: var(--primary);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+      scrollbar-width: none;
+    }
+
+    .tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab {
+      flex-shrink: 0;
+      padding: 10px 18px;
+      border-radius: 50px;
+      background: var(--card);
+      border: 1px solid rgba(0, 229, 255, 0.15);
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+
+    .tab.active {
+      background: linear-gradient(135deg, var(--primary), #00b8d4);
+      color: #001018;
+      border-color: transparent;
+      box-shadow: 0 4px 15px rgba(0, 229, 255, 0.3);
+    }
+
+    .games-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .game-card {
+      background: var(--card);
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(0, 229, 255, 0.1);
+      transition: transform 0.25s, box-shadow 0.25s;
+      animation: fadeUp 0.6s ease both;
+    }
+
+    .game-card:nth-child(1) { animation-delay: 0.1s; }
+    .game-card:nth-child(2) { animation-delay: 0.2s; }
+    .game-card:nth-child(3) { animation-delay: 0.3s; }
+    .game-card:nth-child(4) { animation-delay: 0.4s; }
+    .game-card:nth-child(5) { animation-delay: 0.5s; }
+    .game-card:nth-child(6) { animation-delay: 0.6s; }
+
+    .game-card:active {
+      transform: scale(0.97);
+    }
+
+    .game-img {
+      height: 105px;
+      background: linear-gradient(135deg, #0a2a4a, #061828);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.4rem;
+    }
+
+    .game-info {
+      padding: 12px;
+    }
+
+    .game-info h4 {
+      font-size: 0.95rem;
+      margin-bottom: 3px;
+    }
+
+    .game-info span {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .features {
+      background: #071220;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: var(--card);
+      border: 1px solid rgba(0, 229, 255, 0.12);
+      border-radius: 16px;
+      padding: 18px 12px;
+      text-align: center;
+      transition: transform 0.25s;
+    }
+
+    .feature-card:active {
+      transform: scale(0.97);
+    }
+
+    .feature-icon {
+      font-size: 1.7rem;
+      margin-bottom: 8px;
+    }
+
+    .feature-card h3 {
+      font-size: 0.95rem;
+      margin-bottom: 4px;
+      color: var(--primary);
+    }
+
+    .feature-card p {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .cta-banner {
+      background: linear-gradient(135deg, #0a2a4a, #051525);
+      margin: 10px 18px 30px;
+      border-radius: 20px;
+      padding: 32px 20px;
+      text-align: center;
+      border: 1px solid rgba(0, 229, 255, 0.2);
+      animation: pulseGlow 3s infinite;
+    }
+
+    .cta-banner h2 {
+      font-size: 1.4rem;
+      margin-bottom: 10px;
+      color: var(--gold);
+    }
+
+    .cta-banner p {
+      color: var(--muted);
+      margin-bottom: 20px;
+      font-size: 0.95rem;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(6px);
+      z-index: 2000;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-overlay.show {
+      display: flex;
+      animation: fadeUp 0.3s ease;
+    }
+
+    .modal {
+      background: var(--card);
+      width: 100%;
+      max-width: 420px;
+      border-radius: 24px 24px 0 0;
+      padding: 28px 22px 40px;
+      animation: scaleIn 0.35s ease;
+      border-top: 2px solid var(--primary);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .modal-header h3 {
+      font-size: 1.3rem;
+      color: var(--primary);
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.6rem;
+      cursor: pointer;
+    }
+
+    .modal-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+
+    .modal-tab {
+      flex: 1;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(0, 229, 255, 0.08);
+      border: none;
+      color: var(--muted);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .modal-tab.active {
+      background: var(--primary);
+      color: #001018;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(0, 229, 255, 0.2);
+      background: rgba(0, 0, 0, 0.3);
+      color: #fff;
+      font-size: 1rem;
+      outline: none;
+    }
+
+    .form-group input:focus {
+      border-color: var(--primary);
+    }
+
+    .modal .btn {
+      width: 100%;
+      padding: 15px;
+      font-size: 1.05rem;
+      margin-top: 8px;
+    }
+
+    .disclaimer {
+      background: rgba(255, 60, 60, 0.1);
+      border: 1px solid rgba(255, 80, 80, 0.3);
+      margin: 0 18px 30px;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      color: #ffaaaa;
+      text-align: center;
+    }
+
+    footer {
+      text-align: center;
+      padding: 20px 18px 110px;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(5, 13, 26, 0.97);
+      border-top: 1px solid rgba(0, 229, 255, 0.12);
+      display: flex;
+      justify-content: space-around;
+      padding: 10px 0 16px;
+      z-index: 1000;
+    }
+
+    .nav-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      color: var(--muted);
+      font-size: 0.7rem;
+      gap: 3px;
+      cursor: pointer;
+    }
+
+    .nav-item.active {
+      color: var(--primary);
+    }
+
+    .nav-item span {
+      font-size: 1.25rem;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="logo">clipbetX</div>
+    <div class="header-btns">
+      <button class="btn btn-outline" onclick="openModal('login')">लगइन</button>
+      <button class="btn btn-primary" onclick="openModal('register')">दर्ता</button>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-content">
+      <div class="badge">🔥 नेपालको #१ गेमिङ प्लेटफर्म</div>
+      <h1 class="animate">जेति खेल्नुहोस्<br>उति जित्नुहोस्</h1>
+      <p class="animate" style="animation-delay:0.15s">१७,०००+ खेल • लाइभ क्यासिनो • स्पोर्ट्स बेटिङ</p>
+
+      <!-- Countdown Timer -->
+      <div class="timer-box">
+        <div class="timer-title">🎁 स्वागत बोनस सकिन बाँकी</div>
+        <div class="timer">
+          <div class="timer-unit">
+            <span class="timer-num" id="hours">02</span>
+            <span class="timer-label">घण्टा</span>
+          </div>
+          <div class="timer-unit">
+            <span class="timer-num" id="minutes">45</span>
+            <span class="timer-label">मिनेट</span>
+          </div>
+          <div class="timer-unit">
+            <span class="timer-num" id="seconds">18</span>
+            <span class="timer-label">सेकेन्ड</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-stats animate" style="animation-delay:0.3s">
+        <div>
+          <div class="stat-num">५.६ लाख+</div>
+          <div class="stat-label">सक्रिय खेलाडी</div>
+        </div>
+        <div>
+          <div class="stat-num">१७ हजार+</div>
+          <div class="stat-label">खेलहरू</div>
+        </div>
+        <div>
+          <div class="stat-num">२४/७</div>
+          <div class="stat-label">सपोर्ट</div>
+        </div>
+      </div>
+
+      <div class="hero-btns animate" style="animation-delay:0.4s">
+        <button class="btn btn-primary" onclick="openModal('register')">🚀 अहिले नै सुरु गर्नुहोस्</button>
+        <button class="btn btn-outline" onclick="alert('एप डाउनलोड सुरु भयो (डेमो)')">📱 एप डाउनलोड</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Games Section with Tabs -->
+  <section id="games">
+    <h2 class="section-title">लोकप्रिय खेलहरू</h2>
+
+    <div class="tabs">
+      <button class="tab active" onclick="filterGames('all', this)">सबै</button>
+      <button class="tab" onclick="filterGames('slots', this)">स्लट</button>
+      <button class="tab" onclick="filterGames('live', this)">लाइभ</button>
+      <button class="tab" onclick="filterGames('sports', this)">स्पोर्ट्स</button>
+      <button class="tab" onclick="filterGames('cards', this)">कार्ड</button>
+    </div>
+
+    <div class="games-grid" id="gamesGrid">
+      <div class="game-card" data-cat="slots" onclick="alert('Fortune Tiger डेमो मोड सुरु भयो!')">
+        <div class="game-img">🐯</div>
+        <div class="game-info">
+          <h4>Fortune Tiger</h4>
+          <span>स्लट • उच्च RTP</span>
+        </div>
+      </div>
+      <div class="game-card" data-cat="live" onclick="alert('Crazy Time लाइभ क्यासिनो लोड हुँदैछ!')">
+        <div class="game-img">💎</div>
+        <div class="game-info">
+          <h4>Crazy Time</h4>
+          <span>लाइभ क्यासिनो</span>
+        </div>
+      </div>
+      <div class="game-card" data-cat="sports" onclick="alert('स्पोर्ट्स बेटिङ बजार खुल्यो!')">
+        <div class="game-img">⚽</div>
+        <div class="game-info">
+          <h4>स्पोर्ट्स बेट</h4>
+          <span>फुटबल • क्रिकेट</span>
+        </div>
+      </div>
+      <div class="game-card" data-cat="cards" onclick="alert('Teen Patti कार्ड टेबल सुरु भयो!')">
+        <div class="game-img">🃏</div>
+        <div class="game-info">
+          <h4>Teen Patti</h4>
+          <span>कार्ड गेम</span>
+        </div>
+      </div>
+      <div class="game-card" data-cat="slots" onclick="alert('Dragon Hatch स्लट लोड भयो!')">
+        <div class="game-img">🐉</div>
+        <div class="game-info">
+          <h4>Dragon Hatch</h4>
+          <span>स्लट</span>
+        </div>
+      </div>
+      <div class="game-card" data-cat="live" onclick="alert('Mega Wheel स्पिन सुरु भयो!')">
+        <div class="game-img">🎡</div>
+        <div class="game-info">
+          <h4>Mega Wheel</h4>
+          <span>लाइभ</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="features">
+    <h2 class="section-title">किन clipbetX ?</h2>
+    <div class="feature-grid">
+      <div class="feature-card">
+        <div class="feature-icon">🎰</div>
+        <h3>हजारौं खेल</h3>
+        <p>स्लट, लाइभ, टेबल गेम</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">⚡</div>
+        <h3>छिटो निकासी</h3>
+        <p>५ मिनेटभित्र पैसा</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔒</div>
+        <h3>सुरक्षित</h3>
+        <p>उच्च सुरक्षा प्रणाली</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🎁</div>
+        <h3>बोनस</h3>
+        <p>नयाँ सदस्य अफर</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <div class="cta-banner">
+    <h2>आजै सामेल हुनुहोस्!</h2>
+    <p>दर्ता गरेर तुरुन्त बोनस पाउनुहोस्</p>
+    <button class="btn btn-primary" style="width:100%; max-width:280px; padding:15px; font-size:1.05rem;" onclick="openModal('register')">
+      निःशुल्क खाता खोल्नुहोस्
+    </button>
+  </div>
+
+  <!-- Disclaimer -->
+  <div class="disclaimer">
+    ⚠️ यो केवल डेमो / डिजाइन टेम्प्लेट हो। नेपालमा अनलाइन जुवा र बेटिङ गैरकानूनी छ। वास्तविक पैसाको खेलमा संलग्न नहुनुहोस्।
+  </div>
+
+  <footer>
+    <p>© 2026 clipbetX Demo Template — शैक्षिक उद्देश्यका लागि मात्र</p>
+  </footer>
+
+  <!-- Bottom Nav -->
+  <nav class="bottom-nav">
+    <div class="nav-item active" onclick="window.scrollTo({top:0, behavior:'smooth'})"><span>🏠</span>होम</div>
+    <div class="nav-item" onclick="document.getElementById('games').scrollIntoView({behavior:'smooth'})"><span>🎮</span>खेल</div>
+    <div class="nav-item" onclick="openModal('register')"><span>💰</span>बोनस</div>
+    <div class="nav-item" onclick="openModal('login')"><span>👤</span>प्रोफाइल</div>
+  </nav>
+
+  <!-- Login / Register Modal -->
+  <div class="modal-overlay" id="authModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle">लगइन</h3>
+        <button class="close-btn" onclick="closeModal()">×</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="modal-tab active" id="tabLogin" onclick="switchTab('login')">लगइन</button>
+        <button class="modal-tab" id="tabRegister" onclick="switchTab('register')">दर्ता</button>
+      </div>
+
+      <!-- Login Form -->
+      <div id="loginForm">
+        <div class="form-group">
+          <label>फोन नम्बर / इमेल</label>
+          <input type="text" placeholder="98XXXXXXXX">
+        </div>
+        <div class="form-group">
+          <label>पासवर्ड</label>
+          <input type="password" placeholder="••••••••">
+        </div>
+        <button class="btn btn-primary" onclick="alert('यो डेमो मात्र हो। लगइन सफल!')">लगइन गर्नुहोस्</button>
+      </div>
+
+      <!-- Register Form -->
+      <div id="registerForm" class="hidden">
+        <div class="form-group">
+          <label>फोन नम्बर</label>
+          <input type="text" placeholder="98XXXXXXXX">
+        </div>
+        <div class="form-group">
+          <label>पासवर्ड</label>
+          <input type="password" placeholder="••••••••">
+        </div>
+        <div class="form-group">
+          <label>पासवर्ड पुष्टि</label>
+          <input type="password" placeholder="••••••••">
+        </div>
+        <button class="btn btn-primary" onclick="alert('यो डेमो मात्र हो। दर्ता सफल!')">दर्ता गर्नुहोस्</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Countdown Timer
+    let totalSeconds = 2 * 3600 + 45 * 60 + 18;
+
+    function updateTimer() {
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      const hEl = document.getElementById('hours');
+      const mEl = document.getElementById('minutes');
+      const sEl = document.getElementById('seconds');
+      if (hEl) hEl.textContent = String(hours).padStart(2, '0');
+      if (mEl) mEl.textContent = String(minutes).padStart(2, '0');
+      if (sEl) sEl.textContent = String(seconds).padStart(2, '0');
+
+      if (totalSeconds > 0) totalSeconds--;
+    }
+
+    setInterval(updateTimer, 1000);
+    updateTimer();
+
+    // Modal
+    function openModal(type) {
+      document.getElementById('authModal').classList.add('show');
+      switchTab(type);
+    }
+
+    function closeModal() {
+      document.getElementById('authModal').classList.remove('show');
+    }
+
+    function switchTab(type) {
+      const loginForm = document.getElementById('loginForm');
+      const registerForm = document.getElementById('registerForm');
+      const tabLogin = document.getElementById('tabLogin');
+      const tabRegister = document.getElementById('tabRegister');
+      const title = document.getElementById('modalTitle');
+
+      if (type === 'login') {
+        loginForm.classList.remove('hidden');
+        registerForm.classList.add('hidden');
+        tabLogin.classList.add('active');
+        tabRegister.classList.remove('active');
+        title.textContent = 'लगइन';
+      } else {
+        loginForm.classList.add('hidden');
+        registerForm.classList.remove('hidden');
+        tabLogin.classList.remove('active');
+        tabRegister.classList.add('active');
+        title.textContent = 'दर्ता';
+      }
+    }
+
+    // Game Category Filter
+    function filterGames(cat, btn) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+
+      document.querySelectorAll('.game-card').forEach(card => {
+        if (cat === 'all' || card.dataset.cat === cat) {
+          card.style.display = 'block';
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    }
+
+    // Close modal on overlay click
+    document.getElementById('authModal').addEventListener('click', function(e) {
+      if (e.target === this) closeModal();
+    });
+  </script>
+</body>
+</html>

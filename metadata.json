@@ -1,0 +1,6 @@
+{
+  "name": "clipbetX | नेपाल गेम",
+  "description": "clipbetX - नेपालको गेमिङ प्लेटफर्म डेमो र डिजाइन टेम्प्लेट (Nepali Gaming Platform Demo UI)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
