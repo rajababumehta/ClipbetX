@@ -4,7 +4,7 @@ export interface GameItem {
   id: string;
   title: string;
   subtitle: string;
-  category: 'slots' | 'live' | 'sports' | 'cards';
+  category: 'slots' | 'live' | 'sports' | 'cards' | 'crypto';
   icon: string;
   badge?: string;
   rtp?: string;
@@ -48,6 +48,7 @@ export interface Transaction {
 export interface UserProfile {
   isLoggedIn: boolean;
   emailOrPhone?: string;
+  username?: string;
   name?: string;
   usdtBalance: number;
   vipLevel: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
@@ -58,4 +59,24 @@ export interface UserProfile {
   countryCode: string;
   countryName: string;
   isAllowedJurisdiction: boolean;
+  createdAt?: string;
+}
+
+export interface RegisteredAccount {
+  id: string;
+  identifier: string; // email or username or phone
+  username: string;
+  password: string; // stored for local account authentication
+  name: string;
+  usdtBalance: number;
+  vipLevel: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+  vipProgress: number;
+  trc20Address: string;
+  bonusClaimed: boolean;
+  kycStatus: 'Verified (Global Tier 1)' | 'Unverified';
+  countryCode: string;
+  countryName: string;
+  isAllowedJurisdiction: boolean;
+  createdAt: string;
+  transactions?: Transaction[];
 }

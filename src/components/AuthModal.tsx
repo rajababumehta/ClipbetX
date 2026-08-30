@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { AuthMode } from '../types';
-import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, Globe } from 'lucide-react';
+import { AuthMode, RegisteredAccount } from '../types';
+import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight } from 'lucide-react';
+import { authenticateAccount, registerAccount, getRegisteredAccounts } from '../utils/storage';
 
 interface AuthModalProps {
   isOpen: boolean;
   initialMode: AuthMode;
   onClose: () => void;
-  onSuccess: (identifier: string) => void;
+  onSuccess: (identifier: string, account?: RegisteredAccount) => void;
   onOpenCompliance?: () => void;
+  promptMessage?: string | null;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -16,14 +18,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
   onOpenCompliance,
+  promptMessage,
 }) => {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successNotice, setSuccessNotice] = useState(false);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
   // Sync mode when initialMode changes
   React.useEffect(() => {
@@ -38,36 +42,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg('');
 
     if (!identifier.trim()) {
-      setErrorMsg('Please enter your email or Telegram / Phone handle.');
+      setErrorMsg('Please enter your email address or username.');
       return;
     }
 
     if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+      setErrorMsg('Password must be at least 6 characters long.');
       return;
     }
 
-    if (mode === 'register' && password !== confirmPassword) {
-      setErrorMsg('Passwords do not match.');
-      return;
-    }
+    if (mode === 'register') {
+      if (password !== confirmPassword) {
+        setErrorMsg('Passwords do not match. Please re-enter.');
+        return;
+      }
 
-    if (mode === 'register' && !agreeTerms) {
-      setErrorMsg('Please confirm you are 18+ and reside in a permitted jurisdiction.');
-      return;
-    }
+      if (!agreeTerms) {
+        setErrorMsg('Please confirm you are 18+ and reside in an authorized jurisdiction.');
+        return;
+      }
 
-    // Success simulation
-    setSuccessNotice(true);
-    setTimeout(() => {
-      onSuccess(identifier);
-      setSuccessNotice(false);
-      setIdentifier('');
-      setPassword('');
-      setConfirmPassword('');
-      onClose();
-    }, 800);
+      // Perform persistent account registration
+      const result = registerAccount(identifier, password, username || identifier.split('@')[0]);
+      if (!result.success || !result.account) {
+        setErrorMsg(result.error || 'Registration failed. Please try again.');
+        return;
+      }
+
+      setSuccessNotice(`🎉 Account created! Welcome, ${result.account.name}! Starting your USDT wallet...`);
+      setTimeout(() => {
+        onSuccess(result.account!.identifier, result.account);
+        setSuccessNotice(null);
+        setIdentifier('');
+        setUsername('');
+        setPassword('');
+        setConfirmPassword('');
+        onClose();
+      }, 1000);
+    } else {
+      // Perform authentication
+      const result = authenticateAccount(identifier, password);
+      if (!result.success || !result.account) {
+        setErrorMsg(result.error || 'Sign in failed. Please check credentials or Sign Up.');
+        return;
+      }
+
+      setSuccessNotice(`✨ Signed in successfully! Welcome back, ${result.account.name}!`);
+      setTimeout(() => {
+        onSuccess(result.account!.identifier, result.account);
+        setSuccessNotice(null);
+        setIdentifier('');
+        setPassword('');
+        onClose();
+      }, 800);
+    }
   };
+
+  const registeredUsersCount = getRegisteredAccounts().length;
 
   return (
     <div 
@@ -80,16 +111,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center mb-5 pb-3 border-b border-gray-800">
+        <div className="flex justify-between items-center mb-4 pb-3 border-b border-gray-800">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <Zap className="w-4 h-4" />
             </div>
             <div>
               <h3 id="modalTitle" className="text-base sm:text-lg font-black text-white">
-                {mode === 'login' ? 'Crypto Account Sign In' : 'Register Global Account'}
+                {mode === 'login' ? 'Crypto Account Sign In' : 'First Sign Up & Create Account'}
               </h3>
-              <p className="text-[10px] text-gray-400">USDT TRC-20 • Provably Fair Access</p>
+              <p className="text-[10px] text-gray-400">USDT TRC-20 • Provably Fair Wagering</p>
             </div>
           </div>
           <button
@@ -100,23 +131,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
+        {/* Prompt Banner if triggered by game lock */}
+        {promptMessage && !successNotice && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-start gap-2.5">
+            <Lock className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <span className="font-bold block text-amber-200">Sign Up / Login Required</span>
+              <span>{promptMessage}</span>
+            </div>
+          </div>
+        )}
+
         {/* Mode Tabs */}
         <div className="flex gap-2 p-1 rounded-xl bg-[#161618] border border-gray-800 mb-4">
-          <button
-            id="tabLogin"
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMsg('');
-            }}
-            className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all ${
-              mode === 'login'
-                ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            Sign In
-          </button>
           <button
             id="tabRegister"
             type="button"
@@ -124,20 +151,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setMode('register');
               setErrorMsg('');
             }}
-            className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all ${
+            className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
               mode === 'register'
                 ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md'
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            Register
+            <span>1. First Sign Up</span>
+          </button>
+          <button
+            id="tabLogin"
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setErrorMsg('');
+            }}
+            className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+              mode === 'login'
+                ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <span>2. After Login</span>
           </button>
         </div>
 
         {errorMsg && (
-          <div className="mb-4 p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-400" />
-            <span>{errorMsg}</span>
+          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-400" />
+              <span className="font-semibold">{errorMsg}</span>
+            </div>
+            {errorMsg.includes('Account not found') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setErrorMsg('');
+                }}
+                className="mt-1 self-start px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1"
+              >
+                <span>Switch to Sign Up</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
+            {errorMsg.includes('already exists') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setErrorMsg('');
+                }}
+                className="mt-1 self-start px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1"
+              >
+                <span>Switch to Sign In</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
           </div>
         )}
 
@@ -145,27 +215,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="py-8 text-center flex flex-col items-center justify-center">
             <CheckCircle2 className="w-12 h-12 text-emerald-400 animate-bounce mb-3" />
             <h4 className="font-bold text-sm text-white">
-              {mode === 'login' ? 'Authentication Successful!' : 'Account Created! Welcome to clipbetX.'}
+              {successNotice}
             </h4>
-            <p className="text-xs text-gray-400 mt-1">Decentralized USDT wallet initializing...</p>
+            <p className="text-xs text-gray-400 mt-1">Decentralized balance & gaming permissions unlocked.</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-gray-400 mb-1.5">
-                Email Address or Phone / Username
+                {mode === 'register' ? 'Email Address or Phone / User ID' : 'Registered Email or Username'}
               </label>
               <div className="relative">
                 <input
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="player@example.com or +1XXXXXXXXXX"
+                  placeholder={mode === 'register' ? 'player@example.com or cryptoking' : 'Enter your registered account'}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-400 font-medium"
                 />
                 <Mail className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-3" />
               </div>
             </div>
+
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Player Display Name (Optional)
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="e.g. SatoshiWinner"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-400 font-medium"
+                  />
+                  <User className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-3" />
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-gray-400 mb-1.5">
@@ -176,7 +264,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
+                  placeholder="Min 6 characters"
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-400 font-mono"
                 />
                 <Lock className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-3" />
@@ -194,11 +282,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       type="password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••••••"
+                      placeholder="Repeat your password"
                       className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-400 font-mono"
                     />
                     <Lock className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-3" />
                   </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between text-[11px] text-emerald-300">
+                  <span>🎁 Free Starter Bonus:</span>
+                  <span className="font-mono font-bold text-emerald-400">+$100.00 USDT Credited</span>
                 </div>
 
                 <div className="flex items-start gap-2 pt-1">
@@ -207,10 +300,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     id="termsCheck"
                     checked={agreeTerms}
                     onChange={(e) => setAgreeTerms(e.target.checked)}
-                    className="mt-0.5 rounded border-gray-700 bg-gray-900 text-emerald-500 focus:ring-emerald-500"
+                    className="mt-0.5 rounded border-gray-700 bg-gray-900 text-emerald-500 focus:ring-emerald-500 cursor-pointer"
                   />
-                  <label htmlFor="termsCheck" className="text-[11px] text-gray-400 leading-tight">
-                    I confirm I am 18+ and access this international crypto platform from a permitted jurisdiction.
+                  <label htmlFor="termsCheck" className="text-[11px] text-gray-400 leading-tight cursor-pointer">
+                    I confirm I am 18+ and access this international crypto platform from an authorized jurisdiction. Data will be saved securely.
                   </label>
                 </div>
               </>
@@ -220,7 +313,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="submit"
               className="w-full py-3.5 rounded-xl font-bold text-xs bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all mt-4"
             >
-              {mode === 'login' ? 'Sign In to Account' : 'Create Free Account & Claim Bonus'}
+              {mode === 'login' ? 'Sign In & Load Balance' : 'Complete Sign Up & Save Account'}
             </button>
           </form>
         )}
@@ -228,7 +321,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[10px] text-gray-500">
           <span className="flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-400" />
-            <span>Encrypted Session</span>
+            <span>Local Database Synced ({registeredUsersCount} Saved {registeredUsersCount === 1 ? 'User' : 'Users'})</span>
           </span>
           {onOpenCompliance && (
             <button
@@ -236,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={onOpenCompliance}
               className="text-[#00e5ff] hover:underline"
             >
-              Check Allowed Regions
+              Licensing Notice
             </button>
           )}
         </div>

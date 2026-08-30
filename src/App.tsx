@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
@@ -20,27 +20,32 @@ import { BonusModal } from './components/BonusModal';
 import { ProfileModal } from './components/ProfileModal';
 import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
+import { getActiveSession, syncUserProfile, clearActiveSession } from './utils/storage';
 
 export default function App() {
-  // Global User State with USDT Balance & VIP Tier
-  const [user, setUser] = useState<UserProfile>({
-    isLoggedIn: false,
-    emailOrPhone: '',
-    name: 'Crypto Player #7821',
-    usdtBalance: 100.0,
-    vipLevel: 'Bronze',
-    vipProgress: 35,
-    trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
-    bonusClaimed: false,
-    kycStatus: 'Verified (Global Tier 1)',
-    countryCode: 'INT',
-    countryName: 'International (Curacao #8048)',
-    isAllowedJurisdiction: true,
+  // Global User State initialized from Persistent Storage Session
+  const [user, setUser] = useState<UserProfile>(() => {
+    const saved = getActiveSession();
+    if (saved) return saved;
+    return {
+      isLoggedIn: false,
+      emailOrPhone: '',
+      name: 'Guest Player',
+      usdtBalance: 0.0,
+      vipLevel: 'Bronze',
+      vipProgress: 0,
+      trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+      bonusClaimed: false,
+      kycStatus: 'Unverified (Sign Up Required)',
+      countryCode: 'INT',
+      countryName: 'International (Curacao #8048)',
+      isAllowedJurisdiction: true,
+    };
   });
 
   // Modal States
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [authMode, setAuthMode] = useState<AuthMode>('register');
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [bonusModalOpen, setBonusModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -58,7 +63,7 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 2800);
+    }, 3200);
   };
 
   const handleOpenAuth = (mode: AuthMode) => {
@@ -66,51 +71,87 @@ export default function App() {
     setAuthModalOpen(true);
   };
 
-  const handleAuthSuccess = (identifier: string) => {
-    const isEmail = identifier.includes('@');
-    const displayName = isEmail ? identifier.split('@')[0] : `CryptoVIP #${identifier.slice(-4)}`;
-    
-    setUser((prev) => ({
-      ...prev,
-      isLoggedIn: true,
-      emailOrPhone: identifier,
-      name: displayName,
-      vipLevel: 'Silver',
-    }));
-    showToast(`🎉 Signed in successfully! Welcome, ${displayName}`);
+  const handleRequireAuth = () => {
+    showToast('⚠️ Please Sign Up or Log In first to play games and wager USDT!');
+    handleOpenAuth('register');
+  };
+
+  const handleAuthSuccess = (identifier: string, updatedProfile?: UserProfile) => {
+    if (updatedProfile) {
+      setUser(updatedProfile);
+      syncUserProfile(updatedProfile);
+      showToast(`🎉 Welcome back, ${updatedProfile.name}!`);
+    } else {
+      const isEmail = identifier.includes('@');
+      const displayName = isEmail ? identifier.split('@')[0] : `CryptoVIP #${identifier.slice(-4)}`;
+      
+      const newProfile: UserProfile = {
+        isLoggedIn: true,
+        emailOrPhone: identifier,
+        name: displayName,
+        usdtBalance: 100.0,
+        vipLevel: 'Silver',
+        vipProgress: 35,
+        trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+        bonusClaimed: false,
+        kycStatus: 'Verified (Global Tier 1)',
+        countryCode: 'INT',
+        countryName: 'International (Curacao #8048)',
+        isAllowedJurisdiction: true,
+      };
+      setUser(newProfile);
+      syncUserProfile(newProfile);
+      showToast(`🎉 Signed in successfully! $100 USDT bonus ready.`);
+    }
   };
 
   const handleLogout = () => {
-    setUser((prev) => ({
-      ...prev,
+    clearActiveSession();
+    setUser({
       isLoggedIn: false,
       emailOrPhone: '',
-      name: 'Crypto Player #7821',
+      name: 'Guest Player',
+      usdtBalance: 0.0,
       vipLevel: 'Bronze',
-    }));
-    showToast('Logged out of session');
+      vipProgress: 0,
+      trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+      bonusClaimed: false,
+      kycStatus: 'Unverified (Sign Up Required)',
+      countryCode: 'INT',
+      countryName: 'International (Curacao #8048)',
+      isAllowedJurisdiction: true,
+    });
+    showToast('Logged out of session. Data saved safely.');
   };
 
-  // Game winnings / losses update
+  // Game winnings / losses update with Persistent Storage synchronization
   const handleUpdateBalance = (amount: number, type: 'bet_win' | 'bet_loss', gameTitle?: string) => {
-    setUser((prev) => ({
-      ...prev,
-      usdtBalance: Math.max(0, +(prev.usdtBalance + amount).toFixed(2)),
-    }));
+    setUser((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        usdtBalance: Math.max(0, +(prev.usdtBalance + amount).toFixed(2)),
+      };
+      syncUserProfile(updated);
+      return updated;
+    });
 
     if (type === 'bet_win' && amount > 0) {
-      showToast(`🎉 Won +$${amount.toFixed(2)} USDT on ${gameTitle || 'game'}!`);
+      showToast(`🎉 Won +$${amount.toFixed(2)} USDT on ${gameTitle || 'game'}! (Saved to Account)`);
     }
   };
 
   // Crypto Deposit handler
   const handleDeposit = (amount: number, network: CryptoNetwork, txHash: string) => {
-    setUser((prev) => ({
-      ...prev,
-      usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
-      vipProgress: Math.min(100, prev.vipProgress + 15),
-    }));
-    showToast(`✅ +$${amount.toFixed(2)} USDT (TRC-20) confirmed on-chain!`);
+    setUser((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
+        vipProgress: Math.min(100, prev.vipProgress + 15),
+      };
+      syncUserProfile(updated);
+      return updated;
+    });
+    showToast(`✅ +$${amount.toFixed(2)} USDT (TRC-20) confirmed & saved to your account!`);
   };
 
   // Crypto Withdrawal handler
@@ -119,30 +160,42 @@ export default function App() {
       showToast('❌ Insufficient USDT balance for withdrawal.');
       return;
     }
-    setUser((prev) => ({
-      ...prev,
-      usdtBalance: +(prev.usdtBalance - amount).toFixed(2),
-    }));
+    setUser((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        usdtBalance: +(prev.usdtBalance - amount).toFixed(2),
+      };
+      syncUserProfile(updated);
+      return updated;
+    });
     showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT broadcast to Tron network!`);
   };
 
   // Bonus Claim handler
   const handleClaimBonus = (amount: number) => {
-    setUser((prev) => ({
-      ...prev,
-      usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
-      bonusClaimed: true,
-      vipLevel: 'Gold',
-    }));
-    showToast(`🎁 +$${amount.toFixed(2)} USDT Welcome Bonus Credited!`);
+    setUser((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
+        bonusClaimed: true,
+        vipLevel: 'Gold',
+      };
+      syncUserProfile(updated);
+      return updated;
+    });
+    showToast(`🎁 +$${amount.toFixed(2)} USDT Welcome Bonus Credited & Saved!`);
   };
 
   // Reset practice wallet
   const handleResetBalance = () => {
-    setUser((prev) => ({
-      ...prev,
-      usdtBalance: 100.0,
-    }));
+    setUser((prev) => {
+      const updated: UserProfile = {
+        ...prev,
+        usdtBalance: 100.0,
+      };
+      syncUserProfile(updated);
+      return updated;
+    });
     showToast('Wallet reset to $100.00 USDT');
   };
 
@@ -170,7 +223,7 @@ export default function App() {
     <div className="min-h-screen bg-[#0A0A0B] text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018]">
       {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-emerald-500 text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] animate-fade-down flex items-center gap-2">
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-emerald-500 text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] animate-fade-down flex items-center gap-2 max-w-[90vw] text-center">
           <span>{toastMessage}</span>
         </div>
       )}
@@ -190,8 +243,8 @@ export default function App() {
       <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4">
         {/* Hero Section */}
         <Hero
+          isLoggedIn={user.isLoggedIn}
           onOpenAuth={handleOpenAuth}
-          onOpenDownload={() => setDownloadModalOpen(true)}
           onOpenDeposit={() => setDepositModalOpen(true)}
           onOpenCompliance={() => setComplianceModalOpen(true)}
           onExploreGames={() => {
@@ -200,8 +253,12 @@ export default function App() {
           }}
         />
 
-        {/* Popular Games Section (USDT Crypto Betting & Provably Fair) */}
-        <GamesSection onSelectGame={(game) => setActivePlayGame(game)} />
+        {/* 15+ Popular Games Section (Login Gated & Provably Fair) */}
+        <GamesSection 
+          isLoggedIn={user.isLoggedIn}
+          onSelectGame={(game) => setActivePlayGame(game)} 
+          onRequireAuth={handleRequireAuth}
+        />
 
         {/* Features Showcase */}
         <FeaturesSection />
@@ -225,7 +282,7 @@ export default function App() {
         onTabChange={handleNavTabChange}
       />
 
-      {/* Login & Register Modal */}
+      {/* Login & Register Modal with Data Persistence */}
       <AuthModal
         isOpen={authModalOpen}
         initialMode={authMode}
@@ -247,8 +304,10 @@ export default function App() {
       <DemoPlayModal
         game={activePlayGame}
         usdtBalance={user.usdtBalance}
+        isLoggedIn={user.isLoggedIn}
         onClose={() => setActivePlayGame(null)}
         onUpdateBalance={handleUpdateBalance}
+        onRequireAuth={handleRequireAuth}
         onOpenDeposit={() => {
           setActivePlayGame(null);
           setDepositModalOpen(true);

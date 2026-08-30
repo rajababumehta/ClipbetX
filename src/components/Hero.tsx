@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AuthMode } from '../types';
-import { Sparkles, ShieldCheck, Zap, Globe, ArrowRight } from 'lucide-react';
+import { Sparkles, ShieldCheck, Zap, Globe, ArrowRight, UserPlus, Play } from 'lucide-react';
 
 interface HeroProps {
+  isLoggedIn?: boolean;
   onOpenAuth: (mode: AuthMode) => void;
   onOpenDeposit: () => void;
   onExploreGames: () => void;
@@ -10,6 +11,7 @@ interface HeroProps {
 }
 
 export const Hero: React.FC<HeroProps> = ({
+  isLoggedIn = false,
   onOpenAuth,
   onOpenDeposit,
   onExploreGames,
@@ -67,7 +69,7 @@ export const Hero: React.FC<HeroProps> = ({
 
           {/* Subtitle & Jurisdiction Notice */}
           <p className="text-gray-300 text-xs sm:text-sm max-w-lg mb-6 leading-relaxed animate-fade-up font-normal">
-            International Provably Fair crypto betting platform. Instant zero-fee <strong className="text-emerald-400">USDT (TRC-20)</strong> deposits & fast automated withdrawals.
+            International Provably Fair crypto casino & betting hub. Instant zero-fee <strong className="text-emerald-400">USDT (TRC-20)</strong> deposits & fast automated withdrawals.
           </p>
 
           {/* Bonus Countdown Box */}
@@ -115,8 +117,8 @@ export const Hero: React.FC<HeroProps> = ({
             </div>
             <div className="w-px h-6 bg-gray-800" />
             <div>
-              <div className="text-sm sm:text-base font-black text-[#00e5ff]">~60 Sec</div>
-              <div className="text-[10px] text-gray-400">TRC20 Payout</div>
+              <div className="text-sm sm:text-base font-black text-[#00e5ff]">15+ Games</div>
+              <div className="text-[10px] text-gray-400">Crash • Mines • Plinko</div>
             </div>
             <div className="w-px h-6 bg-gray-800" />
             <div>
@@ -127,22 +129,45 @@ export const Hero: React.FC<HeroProps> = ({
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm mt-4">
-            <button
-              id="hero-cta-deposit"
-              onClick={onOpenDeposit}
-              className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
-            >
-              <Zap className="w-4 h-4 fill-current" />
-              <span>Deposit USDT (TRC-20)</span>
-            </button>
-            <button
-              id="hero-cta-explore"
-              onClick={onExploreGames}
-              className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2"
-            >
-              <span>Explore Crypto Games</span>
-              <ArrowRight className="w-4 h-4 text-[#00e5ff]" />
-            </button>
+            {!isLoggedIn ? (
+              <>
+                <button
+                  id="hero-cta-signup"
+                  onClick={() => onOpenAuth('register')}
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>1. First Sign Up & Get $100</span>
+                </button>
+                <button
+                  id="hero-cta-login"
+                  onClick={() => onOpenAuth('login')}
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2"
+                >
+                  <span>2. After Login</span>
+                  <ArrowRight className="w-4 h-4 text-[#00e5ff]" />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  id="hero-cta-deposit"
+                  onClick={onOpenDeposit}
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
+                >
+                  <Zap className="w-4 h-4 fill-current" />
+                  <span>Deposit USDT (TRC-20)</span>
+                </button>
+                <button
+                  id="hero-cta-explore"
+                  onClick={onExploreGames}
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-[#00e5ff] text-[#00e5ff]" />
+                  <span>Play 15+ Crypto Games</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
