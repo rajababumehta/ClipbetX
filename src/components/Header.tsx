@@ -6,6 +6,7 @@ interface HeaderProps {
   user: UserProfile;
   onOpenAuth: (mode: AuthMode) => void;
   onLogout: () => void;
+  onNavigateHome?: () => void;
   onOpenBonus: () => void;
   onOpenDeposit: () => void;
   onOpenProfile: () => void;
@@ -16,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({
   user,
   onOpenAuth,
   onLogout,
+  onNavigateHome,
   onOpenBonus,
   onOpenDeposit,
   onOpenProfile,
@@ -27,7 +29,13 @@ export const Header: React.FC<HeaderProps> = ({
       <div 
         id="app-header-logo"
         className="flex items-center gap-2.5 cursor-pointer select-none"
-        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        onClick={() => {
+          if (onNavigateHome) {
+            onNavigateHome();
+          } else {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }}
       >
         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#00e5ff] to-[#10b981] flex items-center justify-center text-[#001018] font-black text-lg shadow-[0_0_15px_rgba(0,229,255,0.3)]">
           X
@@ -44,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="flex items-center gap-1.5 -mt-0.5">
             <span className="text-[9px] text-gray-400 font-medium">
-              Global Crypto Casino & Sportsbook
+              Aviator Crypto Crash Arena
             </span>
             <span className="text-[8px] px-1 rounded bg-gray-800 text-gray-300 border border-gray-700">
               18+

@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavTab } from '../types';
-import { Home, Gamepad2, Wallet, Gift, User, Globe } from 'lucide-react';
+import { Home, Plane, Wallet, Gift, User, Globe } from 'lucide-react';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -10,7 +10,7 @@ interface BottomNavProps {
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange }) => {
   const tabs = [
     { id: 'home' as NavTab, label: 'Home', icon: Home },
-    { id: 'games' as NavTab, label: 'Games', icon: Gamepad2 },
+    { id: 'games' as NavTab, label: 'Aviator', icon: Plane },
     { id: 'wallet' as NavTab, label: 'USDT Vault', icon: Wallet },
     { id: 'bonus' as NavTab, label: 'Bonus', icon: Gift },
     { id: 'compliance' as NavTab, label: 'Regions', icon: Globe },

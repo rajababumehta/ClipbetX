@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
-import { GamesSection } from './components/GamesSection';
+import { AviatorPage } from './components/AviatorPage';
 import { FeaturesSection } from './components/FeaturesSection';
 import { PaymentPartners } from './components/PaymentPartners';
 import { CtaBanner } from './components/CtaBanner';
@@ -201,12 +201,8 @@ export default function App() {
 
   const handleNavTabChange = (tab: NavTab) => {
     setActiveNavTab(tab);
-    if (tab === 'home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (tab === 'games') {
-      const el = document.getElementById('games-section');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    } else if (tab === 'wallet') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (tab === 'wallet') {
       setDepositModalOpen(true);
     } else if (tab === 'bonus') {
       setBonusModalOpen(true);
@@ -233,6 +229,10 @@ export default function App() {
         user={user}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
+        onNavigateHome={() => {
+          setActiveNavTab('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onOpenBonus={() => setBonusModalOpen(true)}
         onOpenDeposit={() => setDepositModalOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
@@ -241,39 +241,53 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4">
-        {/* Hero Section */}
-        <Hero
-          isLoggedIn={user.isLoggedIn}
-          onOpenAuth={handleOpenAuth}
-          onOpenDeposit={() => setDepositModalOpen(true)}
-          onOpenCompliance={() => setComplianceModalOpen(true)}
-          onExploreGames={() => {
-            const el = document.getElementById('games-section');
-            if (el) el.scrollIntoView({ behavior: 'smooth' });
-          }}
-        />
+        {activeNavTab === 'games' ? (
+          /* Dedicated Aviator Crypto Crash Screen (Triggered when user clicks Aviator tab) */
+          <AviatorPage
+            user={user}
+            onBackToHome={() => {
+              setActiveNavTab('home');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onUpdateBalance={handleUpdateBalance}
+            onRequireAuth={handleRequireAuth}
+            onOpenDeposit={() => setDepositModalOpen(true)}
+          />
+        ) : (
+          /* Clean Home Screen (No Aviator clutter in home feed) */
+          <>
+            {/* Hero Section */}
+            <Hero
+              isLoggedIn={user.isLoggedIn}
+              onOpenAuth={handleOpenAuth}
+              onOpenDeposit={() => setDepositModalOpen(true)}
+              onOpenCompliance={() => setComplianceModalOpen(true)}
+              onExploreGames={() => {
+                setActiveNavTab('games');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
 
-        {/* 15+ Popular Games Section (Login Gated & Provably Fair) */}
-        <GamesSection 
-          isLoggedIn={user.isLoggedIn}
-          onSelectGame={(game) => setActivePlayGame(game)} 
-          onRequireAuth={handleRequireAuth}
-        />
+            {/* Platform Features Showcase */}
+            <FeaturesSection />
 
-        {/* Features Showcase */}
-        <FeaturesSection />
+            {/* Payment & Crypto Gateways */}
+            <PaymentPartners />
 
-        {/* Payment & Crypto Gateways */}
-        <PaymentPartners />
+            {/* High-Impact CTA Banner */}
+            <CtaBanner 
+              onOpenRegister={() => handleOpenAuth('register')} 
+              onOpenDeposit={() => setDepositModalOpen(true)}
+              onLaunchAviator={() => {
+                setActiveNavTab('games');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
 
-        {/* High-Impact CTA Banner */}
-        <CtaBanner 
-          onOpenRegister={() => handleOpenAuth('register')} 
-          onOpenDeposit={() => setDepositModalOpen(true)}
-        />
-
-        {/* Statutory Disclaimer, Licensing & Footer */}
-        <DisclaimerFooter onOpenCompliance={() => setComplianceModalOpen(true)} />
+            {/* Statutory Disclaimer, Licensing & Footer */}
+            <DisclaimerFooter onOpenCompliance={() => setComplianceModalOpen(true)} />
+          </>
+        )}
       </main>
 
       {/* Mobile Floating Bottom Navigation */}
