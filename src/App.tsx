@@ -30,7 +30,7 @@ export default function App() {
     usdtBalance: 100.0,
     vipLevel: 'Bronze',
     vipProgress: 35,
-    trc20Address: 'TX9aR8kLmPq7W2vYzN4eFbC1xTsUeGjhKd',
+    trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
     bonusClaimed: false,
     kycStatus: 'Verified (Global Tier 1)',
     countryCode: 'INT',

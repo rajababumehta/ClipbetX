@@ -223,21 +223,24 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
             {/* Address & QR Code Box */}
             <div className="p-4 rounded-2xl bg-[#161618] border border-emerald-500/30 flex flex-col items-center text-center">
-              {/* Dynamic QR Mock */}
-              <div className="relative p-2 bg-white rounded-xl shadow-md mb-3 flex items-center justify-center">
-                <div className="w-28 h-28 bg-[#111113] p-1.5 rounded-lg flex flex-col items-center justify-center border border-gray-800">
-                  <QrCode className="w-20 h-20 text-emerald-400" />
-                  <span className="text-[8px] font-mono font-bold text-white tracking-widest -mt-1">
-                    USDT-{selectedNetwork}
-                  </span>
-                </div>
+              {/* Scannable Dynamic QR Code */}
+              <div className="relative p-2.5 bg-white rounded-2xl shadow-lg mb-3 flex flex-col items-center justify-center">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(currentNetworkInfo.defaultAddress)}`}
+                  alt={`QR Code for ${currentNetworkInfo.defaultAddress}`}
+                  className="w-32 h-32 rounded-lg object-contain"
+                  referrerPolicy="no-referrer"
+                />
+                <span className="text-[9px] font-mono font-bold text-gray-800 tracking-wider mt-1">
+                  ₮ USDT ({selectedNetwork})
+                </span>
               </div>
 
               <span className="text-[11px] text-gray-400 font-semibold mb-1">
                 Your Official Deposit Address ({selectedNetwork}):
               </span>
               <div className="w-full flex items-center justify-between bg-[#111113] border border-gray-800 rounded-xl px-3 py-2 text-xs font-mono text-emerald-400 mb-2 select-all">
-                <span className="truncate pr-2">{currentNetworkInfo.defaultAddress}</span>
+                <span className="truncate pr-2 font-bold">{currentNetworkInfo.defaultAddress}</span>
                 <button
                   onClick={handleCopy}
                   className="p-1.5 rounded-lg bg-[#1A1A1C] hover:bg-gray-800 text-gray-300 hover:text-white transition-colors flex items-center gap-1 flex-shrink-0"

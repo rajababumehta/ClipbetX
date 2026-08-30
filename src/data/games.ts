@@ -163,7 +163,7 @@ export const CRYPTO_NETWORKS_INFO = [
     badge: 'Most Popular / Instant',
     color: 'emerald',
     icon: '🟢',
-    defaultAddress: 'TX9mK7pQv6hJ2B4cL1nE8wR5tY3uS0aD9z',
+    defaultAddress: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
   },
   {
     network: 'BEP20',
