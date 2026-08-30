@@ -8,6 +8,7 @@ import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork } from './types'
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { AviatorPage } from './components/AviatorPage';
+import { TopWinners } from './components/TopWinners';
 import { FeaturesSection } from './components/FeaturesSection';
 import { PaymentPartners } from './components/PaymentPartners';
 import { CtaBanner } from './components/CtaBanner';
@@ -270,6 +271,11 @@ export default function App() {
 
             {/* Platform Features Showcase */}
             <FeaturesSection />
+
+            {/* Top Winners Social Proof Showcase */}
+            <div className="py-6 px-2 sm:px-4 max-w-5xl mx-auto">
+              <TopWinners />
+            </div>
 
             {/* Payment & Crypto Gateways */}
             <PaymentPartners />

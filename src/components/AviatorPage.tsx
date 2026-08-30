@@ -19,6 +19,7 @@ import {
   Sparkles,
   AlertCircle
 } from 'lucide-react';
+import { TopWinners } from './TopWinners';
 
 interface AviatorPageProps {
   user: UserProfile;
@@ -64,7 +65,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const [cashedDetails, setCashedDetails] = useState<{ mult: number; payout: number } | null>(null);
 
   // Settings & History
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [copiedHash, setCopiedHash] = useState<boolean>(false);
   const [historyMultipliers, setHistoryMultipliers] = useState<number[]>([
     1.45, 2.84, 1.15, 12.40, 3.10, 1.08, 4.75, 1.92, 24.80, 1.30, 6.12, 1.88, 3.50
@@ -80,7 +81,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
   // Audio Context Ref
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const oscRef = useRef<OscillatorNode | null>(null);
+  const engineOscRef = useRef<OscillatorNode | null>(null);
+  const engineSubOscRef = useRef<OscillatorNode | null>(null);
   const gainRef = useRef<GainNode | null>(null);
 
   // Animation Refs
@@ -88,38 +90,101 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const animFrameRef = useRef<number | null>(null);
   const flightStartTimeRef = useRef<number>(0);
 
-  // Audio Engine
-  const startEngineSound = () => {
-    if (!soundEnabled) return;
+  // Audio Engine helper to get / resume Web Audio context
+  const getAudioContext = () => {
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
+      if (!AudioCtx) return null;
       if (!audioCtxRef.current) {
         audioCtxRef.current = new AudioCtx();
       }
       if (audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume();
       }
-      const osc = audioCtxRef.current.createOscillator();
-      const gain = audioCtxRef.current.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(85, audioCtxRef.current.currentTime);
-      gain.gain.setValueAtTime(0.035, audioCtxRef.current.currentTime);
+      return audioCtxRef.current;
+    } catch {
+      return null;
+    }
+  };
+
+  // Sound: Countdown beep
+  const playCountdownBeep = (isFinal = false) => {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isFinal ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isFinal ? 880 : 440, ctx.currentTime);
+      gain.gain.setValueAtTime(0.04, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + (isFinal ? 0.25 : 0.12));
       osc.connect(gain);
-      gain.connect(audioCtxRef.current.destination);
+      gain.connect(ctx.destination);
       osc.start();
-      oscRef.current = osc;
-      gainRef.current = gain;
+      osc.stop(ctx.currentTime + (isFinal ? 0.25 : 0.12));
+    } catch {
+      // safe fallback
+    }
+  };
+
+  // Sound: Jet Engine Takeoff & Continuous Climbing Sound
+  const startEngineSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      stopEngineSound();
+
+      // Main turbine oscillator (sawtooth)
+      const osc1 = ctx.createOscillator();
+      // Sub drone oscillator (triangle)
+      const osc2 = ctx.createOscillator();
+      const masterGain = ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(110, ctx.currentTime);
+      osc1.frequency.exponentialRampToValueAtTime(150, ctx.currentTime + 0.5);
+
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(55, ctx.currentTime);
+
+      // Low pass filter for deep realistic jet roar
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(450, ctx.currentTime);
+
+      masterGain.gain.setValueAtTime(0.001, ctx.currentTime);
+      masterGain.gain.linearRampToValueAtTime(0.05, ctx.currentTime + 0.3);
+
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      osc1.start();
+      osc2.start();
+
+      engineOscRef.current = osc1;
+      engineSubOscRef.current = osc2;
+      gainRef.current = masterGain;
     } catch {
       // Audio context handled safely
     }
   };
 
+  // Sound: Real-time pitch climbing as multiplier increases
   const updateEngineSoundPitch = (mult: number) => {
-    if (!soundEnabled || !oscRef.current || !audioCtxRef.current) return;
+    if (!soundEnabled || !engineOscRef.current || !audioCtxRef.current) return;
     try {
-      const targetFreq = Math.min(650, 85 + mult * 45);
-      oscRef.current.frequency.setValueAtTime(targetFreq, audioCtxRef.current.currentTime);
+      const ctx = audioCtxRef.current;
+      const targetFreq1 = Math.min(850, 110 + mult * 40);
+      const targetFreq2 = Math.min(425, 55 + mult * 20);
+      engineOscRef.current.frequency.setTargetAtTime(targetFreq1, ctx.currentTime, 0.05);
+      if (engineSubOscRef.current) {
+        engineSubOscRef.current.frequency.setTargetAtTime(targetFreq2, ctx.currentTime, 0.05);
+      }
     } catch {
       // Audio context handled safely
     }
@@ -127,11 +192,94 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
   const stopEngineSound = () => {
     try {
-      if (oscRef.current) {
-        oscRef.current.stop();
-        oscRef.current.disconnect();
-        oscRef.current = null;
+      if (engineOscRef.current) {
+        engineOscRef.current.stop();
+        engineOscRef.current.disconnect();
+        engineOscRef.current = null;
       }
+      if (engineSubOscRef.current) {
+        engineSubOscRef.current.stop();
+        engineSubOscRef.current.disconnect();
+        engineSubOscRef.current = null;
+      }
+    } catch {
+      // Audio context handled safely
+    }
+  };
+
+  // Sound: Crash Explosion Sound (Synthetic noise + low rumble impact)
+  const playCrashSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      // 1. Noise buffer explosion
+      const bufferSize = ctx.sampleRate * 0.8;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        output[i] = Math.random() * 2 - 1;
+      }
+
+      const whiteNoise = ctx.createBufferSource();
+      whiteNoise.buffer = noiseBuffer;
+
+      // Filter for explosion thud
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(320, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.7);
+
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.12, ctx.currentTime);
+      noiseGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.75);
+
+      whiteNoise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+
+      whiteNoise.start();
+
+      // 2. Heavy sub impact wave
+      const subOsc = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(130, ctx.currentTime);
+      subOsc.frequency.exponentialRampToValueAtTime(25, ctx.currentTime + 0.6);
+
+      subGain.gain.setValueAtTime(0.15, ctx.currentTime);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6);
+
+      subOsc.connect(subGain);
+      subGain.connect(ctx.destination);
+
+      subOsc.start();
+      subOsc.stop(ctx.currentTime + 0.6);
+    } catch {
+      // Audio context handled safely
+    }
+  };
+
+  // Sound: Winning Cashout Chime
+  const playCashoutSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      const chords = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+      chords.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.07);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime + idx * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.07 + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + idx * 0.07);
+        osc.stop(ctx.currentTime + idx * 0.07 + 0.35);
+      });
     } catch {
       // Audio context handled safely
     }
@@ -188,11 +336,22 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     setCashedDetails(null);
 
     const stepMs = 50;
+    let lastSecondBeeped = 5;
+
     const interval = setInterval(() => {
       setCountdownSeconds((prev) => {
         const next = +(prev - stepMs / 1000).toFixed(2);
+        
+        // Play countdown beeps at 3s, 2s, 1s
+        const currentSecInt = Math.ceil(next);
+        if (currentSecInt < lastSecondBeeped && currentSecInt >= 1 && currentSecInt <= 3) {
+          lastSecondBeeped = currentSecInt;
+          playCountdownBeep(false);
+        }
+
         if (next <= 0.05) {
           clearInterval(interval);
+          playCountdownBeep(true);
           // Launch next flight!
           const nextCrash = generateNewCrashPoint();
           setCrashPoint(nextCrash);
@@ -259,6 +418,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       // Check Crash Point
       if (curMult >= crashPoint) {
         stopEngineSound();
+        playCrashSound();
         setMultiplier(crashPoint);
         setPhase('crashed');
         setNonce((n) => n + 1);
@@ -461,6 +621,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
     const currentCashMult = overrideMult || multiplier;
     stopEngineSound();
+    playCashoutSound();
     setUserBetStatus('cashed');
 
     const totalWin = +(activeRoundBet * currentCashMult).toFixed(2);
@@ -932,6 +1093,11 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Top Winners & Big Wins Live Feed */}
+      <div className="mt-6">
+        <TopWinners />
       </div>
     </div>
   );
