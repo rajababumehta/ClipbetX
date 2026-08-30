@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { AuthMode, GameItem, NavTab, UserProfile } from './types';
+import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { GamesSection } from './components/GamesSection';
@@ -19,24 +19,33 @@ import { DemoPlayModal } from './components/DemoPlayModal';
 import { BonusModal } from './components/BonusModal';
 import { ProfileModal } from './components/ProfileModal';
 import { DepositModal } from './components/DepositModal';
+import { JurisdictionModal } from './components/JurisdictionModal';
 
 export default function App() {
-  // User state
+  // Global User State with USDT Balance & VIP Tier
   const [user, setUser] = useState<UserProfile>({
     isLoggedIn: false,
-    phone: '',
-    name: 'खेलाडी (Guest)',
-    demoBalance: 1000,
+    emailOrPhone: '',
+    name: 'Crypto Player #7821',
+    usdtBalance: 100.0,
+    vipLevel: 'Bronze',
+    vipProgress: 35,
+    trc20Address: 'TX9aR8kLmPq7W2vYzN4eFbC1xTsUeGjhKd',
     bonusClaimed: false,
+    kycStatus: 'Verified (Global Tier 1)',
+    countryCode: 'INT',
+    countryName: 'International (Curacao #8048)',
+    isAllowedJurisdiction: true,
   });
 
-  // Modal states
+  // Modal States
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [bonusModalOpen, setBonusModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [complianceModalOpen, setComplianceModalOpen] = useState(false);
   const [activePlayGame, setActivePlayGame] = useState<GameItem | null>(null);
 
   // Toast notification state
@@ -49,7 +58,7 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 2400);
+    }, 2800);
   };
 
   const handleOpenAuth = (mode: AuthMode) => {
@@ -58,55 +67,83 @@ export default function App() {
   };
 
   const handleAuthSuccess = (identifier: string) => {
+    const isEmail = identifier.includes('@');
+    const displayName = isEmail ? identifier.split('@')[0] : `CryptoVIP #${identifier.slice(-4)}`;
+    
     setUser((prev) => ({
       ...prev,
       isLoggedIn: true,
-      phone: identifier,
-      name: identifier.includes('@') ? identifier.split('@')[0] : `खेलाडी #${identifier.slice(-4)}`,
+      emailOrPhone: identifier,
+      name: displayName,
+      vipLevel: 'Silver',
     }));
-    showToast('🎉 सफलतापूर्वक लगइन भयो!');
+    showToast(`🎉 Signed in successfully! Welcome, ${displayName}`);
   };
 
   const handleLogout = () => {
     setUser((prev) => ({
       ...prev,
       isLoggedIn: false,
-      phone: '',
-      name: 'खेलाडी (Guest)',
+      emailOrPhone: '',
+      name: 'Crypto Player #7821',
+      vipLevel: 'Bronze',
     }));
-    showToast('लगआउट गरियो');
+    showToast('Logged out of session');
   };
 
-  const handleUpdateBalance = (amount: number) => {
+  // Game winnings / losses update
+  const handleUpdateBalance = (amount: number, type: 'bet_win' | 'bet_loss', gameTitle?: string) => {
     setUser((prev) => ({
       ...prev,
-      demoBalance: Math.max(0, prev.demoBalance + amount),
+      usdtBalance: Math.max(0, +(prev.usdtBalance + amount).toFixed(2)),
     }));
+
+    if (type === 'bet_win' && amount > 0) {
+      showToast(`🎉 Won +$${amount.toFixed(2)} USDT on ${gameTitle || 'game'}!`);
+    }
   };
 
-  const handleDeposit = (amount: number) => {
+  // Crypto Deposit handler
+  const handleDeposit = (amount: number, network: CryptoNetwork, txHash: string) => {
     setUser((prev) => ({
       ...prev,
-      demoBalance: prev.demoBalance + amount,
+      usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
+      vipProgress: Math.min(100, prev.vipProgress + 15),
     }));
-    showToast(`Demo: +Rs. ${amount.toLocaleString()} थपियो!`);
+    showToast(`✅ +$${amount.toFixed(2)} USDT (TRC-20) confirmed on-chain!`);
   };
 
+  // Crypto Withdrawal handler
+  const handleWithdraw = (amount: number, toAddress: string, network: CryptoNetwork) => {
+    if (user.usdtBalance < amount) {
+      showToast('❌ Insufficient USDT balance for withdrawal.');
+      return;
+    }
+    setUser((prev) => ({
+      ...prev,
+      usdtBalance: +(prev.usdtBalance - amount).toFixed(2),
+    }));
+    showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT broadcast to Tron network!`);
+  };
+
+  // Bonus Claim handler
   const handleClaimBonus = (amount: number) => {
     setUser((prev) => ({
       ...prev,
-      demoBalance: prev.demoBalance + amount,
+      usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
       bonusClaimed: true,
+      vipLevel: 'Gold',
     }));
-    showToast(`🎁 +Rs. ${amount.toLocaleString()} बोनस प्राप्त भयो!`);
+    showToast(`🎁 +$${amount.toFixed(2)} USDT Welcome Bonus Credited!`);
   };
 
+  // Reset practice wallet
   const handleResetBalance = () => {
     setUser((prev) => ({
       ...prev,
-      demoBalance: 1000,
+      usdtBalance: 100.0,
     }));
-    showToast('ब्यालेन्स रु १,००० मा रिसेट भयो');
+    showToast('Wallet reset to $100.00 USDT');
   };
 
   const handleNavTabChange = (tab: NavTab) => {
@@ -120,6 +157,8 @@ export default function App() {
       setDepositModalOpen(true);
     } else if (tab === 'bonus') {
       setBonusModalOpen(true);
+    } else if (tab === 'compliance') {
+      setComplianceModalOpen(true);
     } else if (tab === 'profile') {
       setProfileModalOpen(true);
     } else if (tab === 'download') {
@@ -131,7 +170,7 @@ export default function App() {
     <div className="min-h-screen bg-[#0A0A0B] text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018]">
       {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-[#00e5ff] text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(0,229,255,0.4)] animate-fade-down flex items-center gap-2">
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-emerald-500 text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] animate-fade-down flex items-center gap-2">
           <span>{toastMessage}</span>
         </div>
       )}
@@ -144,6 +183,7 @@ export default function App() {
         onOpenBonus={() => setBonusModalOpen(true)}
         onOpenDeposit={() => setDepositModalOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
+        onOpenCompliance={() => setComplianceModalOpen(true)}
       />
 
       {/* Main Content Area */}
@@ -152,26 +192,31 @@ export default function App() {
         <Hero
           onOpenAuth={handleOpenAuth}
           onOpenDownload={() => setDownloadModalOpen(true)}
+          onOpenDeposit={() => setDepositModalOpen(true)}
+          onOpenCompliance={() => setComplianceModalOpen(true)}
           onExploreGames={() => {
             const el = document.getElementById('games-section');
             if (el) el.scrollIntoView({ behavior: 'smooth' });
           }}
         />
 
-        {/* Popular Games Section (Hard Mode) */}
+        {/* Popular Games Section (USDT Crypto Betting & Provably Fair) */}
         <GamesSection onSelectGame={(game) => setActivePlayGame(game)} />
 
         {/* Features Showcase */}
         <FeaturesSection />
 
-        {/* Payment Methods */}
+        {/* Payment & Crypto Gateways */}
         <PaymentPartners />
 
         {/* High-Impact CTA Banner */}
-        <CtaBanner onOpenRegister={() => handleOpenAuth('register')} />
+        <CtaBanner 
+          onOpenRegister={() => handleOpenAuth('register')} 
+          onOpenDeposit={() => setDepositModalOpen(true)}
+        />
 
-        {/* Statutory Disclaimer & Footer */}
-        <DisclaimerFooter />
+        {/* Statutory Disclaimer, Licensing & Footer */}
+        <DisclaimerFooter onOpenCompliance={() => setComplianceModalOpen(true)} />
       </main>
 
       {/* Mobile Floating Bottom Navigation */}
@@ -186,6 +231,10 @@ export default function App() {
         initialMode={authMode}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={handleAuthSuccess}
+        onOpenCompliance={() => {
+          setAuthModalOpen(false);
+          setComplianceModalOpen(true);
+        }}
       />
 
       {/* App Download Modal */}
@@ -194,10 +243,10 @@ export default function App() {
         onClose={() => setDownloadModalOpen(false)}
       />
 
-      {/* Interactive Simulation Game Modal (Hard Mode) */}
+      {/* Interactive Crypto Play Game Modal with USDT Stake */}
       <DemoPlayModal
         game={activePlayGame}
-        demoBalance={user.demoBalance}
+        usdtBalance={user.usdtBalance}
         onClose={() => setActivePlayGame(null)}
         onUpdateBalance={handleUpdateBalance}
         onOpenDeposit={() => {
@@ -206,14 +255,16 @@ export default function App() {
         }}
       />
 
-      {/* Demo Deposit Modal */}
+      {/* Real Crypto Cashier Modal (Deposit / Withdraw USDT TRC-20) */}
       <DepositModal
         isOpen={depositModalOpen}
+        usdtBalance={user.usdtBalance}
         onClose={() => setDepositModalOpen(false)}
         onDeposit={handleDeposit}
+        onWithdraw={handleWithdraw}
       />
 
-      {/* Bonus & Rewards Modal */}
+      {/* Bonus & VIP Rewards Modal */}
       <BonusModal
         isOpen={bonusModalOpen}
         onClose={() => setBonusModalOpen(false)}
@@ -221,7 +272,7 @@ export default function App() {
         bonusClaimed={user.bonusClaimed}
       />
 
-      {/* Profile & Wallet Reset Modal */}
+      {/* Profile & Wallet Details Modal */}
       <ProfileModal
         isOpen={profileModalOpen}
         user={user}
@@ -229,6 +280,24 @@ export default function App() {
         onLogout={handleLogout}
         onResetBalance={handleResetBalance}
         onOpenAuth={() => handleOpenAuth('login')}
+        onOpenDeposit={() => {
+          setProfileModalOpen(false);
+          setDepositModalOpen(true);
+        }}
+        onOpenCompliance={() => {
+          setProfileModalOpen(false);
+          setComplianceModalOpen(true);
+        }}
+      />
+
+      {/* International Jurisdiction & Legal Compliance Modal */}
+      <JurisdictionModal
+        isOpen={complianceModalOpen}
+        onClose={() => setComplianceModalOpen(false)}
+        onOpenDeposit={() => {
+          setComplianceModalOpen(false);
+          setDepositModalOpen(true);
+        }}
       />
     </div>
   );

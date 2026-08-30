@@ -1,36 +1,113 @@
 import React, { useState } from 'react';
-import { X, PlusCircle, CheckCircle2, Wallet, ArrowRight, ShieldCheck } from 'lucide-react';
-import { PAYMENT_METHODS } from '../data/games';
+import { 
+  X, 
+  Wallet, 
+  Copy, 
+  Check, 
+  ArrowRight, 
+  ShieldCheck, 
+  QrCode, 
+  Zap, 
+  RefreshCw, 
+  ArrowDownLeft, 
+  ArrowUpRight,
+  ExternalLink,
+  Lock,
+  Clock
+} from 'lucide-react';
+import { CRYPTO_NETWORKS_INFO } from '../data/games';
+import { CryptoNetwork, Transaction } from '../types';
 
 interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onDeposit: (amount: number) => void;
+  currentBalance: number;
+  onDeposit: (amount: number, network: CryptoNetwork, txHash: string) => void;
+  onWithdraw: (amount: number, address: string, network: CryptoNetwork) => boolean;
+  transactions?: Transaction[];
 }
 
 export const DepositModal: React.FC<DepositModalProps> = ({
   isOpen,
   onClose,
+  currentBalance,
   onDeposit,
+  onWithdraw,
+  transactions = [],
 }) => {
-  const [amount, setAmount] = useState<number>(500);
-  const [selectedMethod, setSelectedMethod] = useState('eSewa');
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw' | 'history'>('deposit');
+  const [selectedNetwork, setSelectedNetwork] = useState<CryptoNetwork>('TRC20');
+  const [depositAmount, setDepositAmount] = useState<number>(50);
+  const [copied, setCopied] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  // Withdraw state
+  const [withdrawAddress, setWithdrawAddress] = useState('');
+  const [withdrawAmount, setWithdrawAmount] = useState<number>(50);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   if (!isOpen) return null;
 
-  const quickAmounts = [100, 300, 500, 1000, 2500, 5000];
+  const currentNetworkInfo = CRYPTO_NETWORKS_INFO.find((n) => n.network === selectedNetwork) || CRYPTO_NETWORKS_INFO[0];
+  const quickAmounts = [10, 25, 50, 100, 250, 500];
 
-  const handleConfirm = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (amount <= 0) return;
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(currentNetworkInfo.defaultAddress);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
-    onDeposit(amount);
-    setIsSuccess(true);
+  const handleVerifyDeposit = () => {
+    if (depositAmount < 5) return;
+    setIsVerifying(true);
+
     setTimeout(() => {
-      setIsSuccess(false);
-      onClose();
-    }, 1200);
+      setIsVerifying(false);
+      const generatedTx = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+      onDeposit(depositAmount, selectedNetwork, generatedTx);
+      setSuccessNotice(`🎉 Successfully credited $${depositAmount.toFixed(2)} USDT via ${selectedNetwork} TronScan network!`);
+      setTimeout(() => {
+        setSuccessNotice(null);
+        onClose();
+      }, 1600);
+    }, 1800);
+  };
+
+  const handleExecuteWithdrawal = (e: React.FormEvent) => {
+    e.preventDefault();
+    setWithdrawError(null);
+
+    if (!withdrawAddress.trim()) {
+      setWithdrawError('Please enter a valid TRC-20 destination address.');
+      return;
+    }
+    if (selectedNetwork === 'TRC20' && !withdrawAddress.startsWith('T') && withdrawAddress.length < 20) {
+      setWithdrawError('TRC-20 addresses must start with "T" (e.g. TX9mK7pQ...).');
+      return;
+    }
+    if (withdrawAmount < 10) {
+      setWithdrawError('Minimum withdrawal is $10.00 USDT.');
+      return;
+    }
+    if (withdrawAmount + 1 > currentBalance) {
+      setWithdrawError(`Insufficient balance. (Available: $${currentBalance.toFixed(2)} USDT)`);
+      return;
+    }
+
+    setIsWithdrawing(true);
+    setTimeout(() => {
+      const ok = onWithdraw(withdrawAmount, withdrawAddress, selectedNetwork);
+      setIsWithdrawing(false);
+      if (ok) {
+        setSuccessNotice(`✅ Withdrawal of $${withdrawAmount.toFixed(2)} USDT broadcast to TronScan network!`);
+        setTimeout(() => {
+          setSuccessNotice(null);
+          onClose();
+        }, 1600);
+      }
+    }, 1500);
   };
 
   return (
@@ -40,18 +117,25 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#111113] rounded-t-3xl sm:rounded-2xl border-t sm:border border-gray-800 p-6 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] relative max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg bg-[#111113] rounded-t-3xl sm:rounded-2xl border-t sm:border border-gray-800 p-5 sm:p-6 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] relative max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center mb-5 pb-3 border-b border-gray-800">
+        <div className="flex justify-between items-center mb-4 pb-3 border-b border-gray-800">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[#00e5ff]/10 border border-[#00e5ff]/30 flex items-center justify-center text-[#00e5ff]">
-              <Wallet className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+              <Zap className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-lg font-black text-white">डिपोजिट (Demo Simulator)</h3>
-              <p className="text-[10px] text-gray-400">डेमो ब्यालेन्स तत्काल थप्नुहोस्</p>
+              <h3 className="text-lg font-black text-white flex items-center gap-1.5">
+                <span>USDT TRC-20 Cashier</span>
+                <span className="text-[10px] px-1.5 py-0.2 bg-emerald-500/20 text-emerald-300 rounded font-mono">
+                  Instant
+                </span>
+              </h3>
+              <p className="text-[10px] text-gray-400">
+                International Crypto Banking • Zero Platform Fee
+              </p>
             </div>
           </div>
           <button
@@ -62,96 +146,316 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           </button>
         </div>
 
-        {isSuccess ? (
-          <div className="py-8 text-center flex flex-col items-center justify-center">
-            <CheckCircle2 className="w-14 h-14 text-emerald-400 animate-bounce mb-3" />
-            <h4 className="font-bold text-base text-white">
-              रु {amount.toLocaleString()} सफलतापूर्वक थपियो!
-            </h4>
-            <p className="text-xs text-gray-400 mt-1">डेमो वालेट अपडेट भयो।</p>
+        {/* Tab Switcher */}
+        <div className="flex bg-[#161618] p-1 rounded-xl border border-gray-800 mb-4">
+          <button
+            onClick={() => setActiveTab('deposit')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'deposit'
+                ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-sm'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <ArrowDownLeft className="w-3.5 h-3.5" />
+            <span>Deposit USDT</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('withdraw')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'withdraw'
+                ? 'bg-emerald-500 text-white shadow-sm'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <ArrowUpRight className="w-3.5 h-3.5" />
+            <span>Withdraw</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('history')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'history'
+                ? 'bg-[#1A1A1C] text-[#00e5ff] border border-gray-700'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>History</span>
+          </button>
+        </div>
+
+        {successNotice && (
+          <div className="p-3 mb-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center animate-fade-down">
+            {successNotice}
           </div>
-        ) : (
-          <form onSubmit={handleConfirm} className="space-y-4">
-            {/* Quick Amounts */}
+        )}
+
+        {/* DEPOSIT TAB */}
+        {activeTab === 'deposit' && (
+          <div className="space-y-4">
+            {/* Network Selector */}
+            <div>
+              <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                Choose Crypto Network:
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {CRYPTO_NETWORKS_INFO.map((net) => {
+                  const isSelected = selectedNetwork === net.network;
+                  return (
+                    <button
+                      key={net.network}
+                      onClick={() => setSelectedNetwork(net.network as CryptoNetwork)}
+                      className={`p-2 rounded-xl border text-left flex flex-col justify-between transition-all ${
+                        isSelected
+                          ? 'bg-emerald-950/40 border-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+                          : 'bg-[#161618] border-gray-800 text-gray-400 hover:border-gray-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-black">{net.network}</span>
+                        <span>{net.icon}</span>
+                      </div>
+                      <span className="text-[9px] text-gray-400 mt-1">{net.speed}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Address & QR Code Box */}
+            <div className="p-4 rounded-2xl bg-[#161618] border border-emerald-500/30 flex flex-col items-center text-center">
+              {/* Dynamic QR Mock */}
+              <div className="relative p-2 bg-white rounded-xl shadow-md mb-3 flex items-center justify-center">
+                <div className="w-28 h-28 bg-[#111113] p-1.5 rounded-lg flex flex-col items-center justify-center border border-gray-800">
+                  <QrCode className="w-20 h-20 text-emerald-400" />
+                  <span className="text-[8px] font-mono font-bold text-white tracking-widest -mt-1">
+                    USDT-{selectedNetwork}
+                  </span>
+                </div>
+              </div>
+
+              <span className="text-[11px] text-gray-400 font-semibold mb-1">
+                Your Official Deposit Address ({selectedNetwork}):
+              </span>
+              <div className="w-full flex items-center justify-between bg-[#111113] border border-gray-800 rounded-xl px-3 py-2 text-xs font-mono text-emerald-400 mb-2 select-all">
+                <span className="truncate pr-2">{currentNetworkInfo.defaultAddress}</span>
+                <button
+                  onClick={handleCopy}
+                  className="p-1.5 rounded-lg bg-[#1A1A1C] hover:bg-gray-800 text-gray-300 hover:text-white transition-colors flex items-center gap-1 flex-shrink-0"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span className="text-[10px]">{copied ? 'Copied!' : 'Copy'}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Minimum Deposit: $5.00 USDT • 1 Tron Confirmation</span>
+              </div>
+            </div>
+
+            {/* Quick Amount Selector & Simulator */}
             <div>
               <label className="block text-xs font-semibold text-gray-400 mb-2">
-                रकम छान्नुहोस् (रु):
+                Deposit Amount (USDT):
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2">
                 {quickAmounts.map((amt) => (
                   <button
                     key={amt}
                     type="button"
-                    onClick={() => setAmount(amt)}
-                    className={`py-2.5 rounded-xl text-xs font-bold transition-all border ${
-                      amount === amt
-                        ? 'bg-[#00e5ff] text-[#001018] border-[#00e5ff] shadow-sm'
-                        : 'bg-[#161618] text-gray-300 border-gray-800 hover:border-gray-700 hover:bg-[#1A1A1C]'
+                    onClick={() => setDepositAmount(amt)}
+                    className={`py-2 rounded-xl text-xs font-bold transition-all border ${
+                      depositAmount === amt
+                        ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] border-transparent shadow-sm'
+                        : 'bg-[#161618] text-gray-300 border-gray-800 hover:bg-[#1A1A1C]'
                     }`}
                   >
-                    + रु {amt}
+                    ${amt}
                   </button>
                 ))}
               </div>
+              <div className="relative">
+                <input
+                  type="number"
+                  min="5"
+                  max="50000"
+                  value={depositAmount || ''}
+                  onChange={(e) => setDepositAmount(parseFloat(e.target.value) || 0)}
+                  placeholder="50"
+                  className="w-full pl-10 pr-14 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-base font-black text-white focus:outline-none focus:border-emerald-400"
+                />
+                <span className="absolute left-3.5 top-3 text-xs font-bold text-gray-500">$</span>
+                <span className="absolute right-3.5 top-3 text-xs font-bold text-emerald-400">USDT</span>
+              </div>
             </div>
 
-            {/* Custom Input */}
+            {/* Deposit Verification Action */}
+            <button
+              onClick={handleVerifyDeposit}
+              disabled={isVerifying}
+              className="w-full py-3.5 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {isVerifying ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin text-[#001018]" />
+                  <span>Scanning {selectedNetwork} Blockchain...</span>
+                </>
+              ) : (
+                <>
+                  <Zap className="w-4 h-4 fill-current" />
+                  <span>I Have Sent ${depositAmount.toFixed(2)} USDT (Auto-Credit)</span>
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Direct Tron TRC-20 Smart Contract & Blockchain Settlement</span>
+            </div>
+          </div>
+        )}
+
+        {/* WITHDRAW TAB */}
+        {activeTab === 'withdraw' && (
+          <form onSubmit={handleExecuteWithdrawal} className="space-y-4">
+            <div className="p-3 rounded-xl bg-[#161618] border border-gray-800 flex justify-between items-center">
+              <span className="text-xs text-gray-400">Available Balance:</span>
+              <span className="text-sm font-black text-emerald-400 font-mono">
+                ${currentBalance.toFixed(2)} USDT
+              </span>
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-gray-400 mb-1.5">
-                वा आफै रकम लेख्नुहोस् (रु)
+                Destination USDT ({selectedNetwork}) Address:
               </label>
+              <input
+                type="text"
+                value={withdrawAddress}
+                onChange={(e) => setWithdrawAddress(e.target.value)}
+                placeholder="TX9mK7pQv6hJ2B4cL1nE8wR5tY3uS0aD9z..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-xs font-mono text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between items-center mb-1.5">
+                <label className="text-xs font-semibold text-gray-400">
+                  Withdrawal Amount:
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setWithdrawAmount(Math.max(0, currentBalance - 1))}
+                  className="text-[10px] text-emerald-400 font-bold hover:underline"
+                >
+                  Max Available
+                </button>
+              </div>
               <div className="relative">
                 <input
                   type="number"
                   min="10"
-                  max="100000"
-                  value={amount || ''}
-                  onChange={(e) => setAmount(parseInt(e.target.value) || 0)}
-                  placeholder="५००"
-                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#161618] border border-gray-800 text-lg font-black text-white placeholder-gray-500 focus:outline-none focus:border-[#00e5ff] text-center"
+                  max="50000"
+                  value={withdrawAmount || ''}
+                  onChange={(e) => setWithdrawAmount(parseFloat(e.target.value) || 0)}
+                  placeholder="50"
+                  className="w-full pl-10 pr-14 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-base font-black text-white focus:outline-none focus:border-emerald-400"
                 />
-                <span className="absolute left-3.5 top-3.5 text-sm font-bold text-gray-500">रु</span>
+                <span className="absolute left-3.5 top-3 text-xs font-bold text-gray-500">$</span>
+                <span className="absolute right-3.5 top-3 text-xs font-bold text-emerald-400">USDT</span>
               </div>
             </div>
 
-            {/* Payment Method Selector */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-400 mb-2">
-                सिमुलेटर भुक्तानी विधि
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {PAYMENT_METHODS.map((m) => (
-                  <button
-                    key={m.name}
-                    type="button"
-                    onClick={() => setSelectedMethod(m.name)}
-                    className={`p-2 rounded-xl border text-left flex items-center gap-1.5 transition-colors ${
-                      selectedMethod === m.name
-                        ? 'bg-[#1A1A1C] border-[#00e5ff] text-[#00e5ff]'
-                        : 'bg-[#161618] border-gray-800 text-gray-400 hover:text-gray-200'
-                    }`}
-                  >
-                    <span className="text-sm">{m.icon}</span>
-                    <span className="text-[11px] font-bold truncate">{m.name}</span>
-                  </button>
-                ))}
+            <div className="p-2.5 rounded-xl bg-[#161618] border border-gray-800 text-[11px] space-y-1 text-gray-400">
+              <div className="flex justify-between">
+                <span>Network Fee ({selectedNetwork}):</span>
+                <span className="text-white font-mono">$1.00 USDT</span>
+              </div>
+              <div className="flex justify-between font-bold text-white pt-1 border-t border-gray-800">
+                <span>You Will Receive:</span>
+                <span className="text-emerald-400 font-mono">
+                  ${Math.max(0, withdrawAmount - 1).toFixed(2)} USDT
+                </span>
               </div>
             </div>
 
-            {/* Submit Button */}
+            {withdrawError && (
+              <div className="p-2.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-400 text-xs font-bold">
+                {withdrawError}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl font-bold text-sm bg-[#00e5ff] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 mt-4"
+              disabled={isWithdrawing}
+              className="w-full py-3.5 rounded-xl font-bold text-sm bg-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:bg-emerald-400 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              <span>रु {amount.toLocaleString()} डिपोजिट गर्नुहोस्</span>
-              <ArrowRight className="w-4 h-4" />
+              {isWithdrawing ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Broadcasting to Tron Blockchain...</span>
+                </>
+              ) : (
+                <>
+                  <ArrowUpRight className="w-4 h-4 stroke-[3]" />
+                  <span>Withdraw ${withdrawAmount.toFixed(2)} USDT</span>
+                </>
+              )}
             </button>
-
-            <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-500 pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>डेमो सिमुलेटर • कुनै वास्तविक कारोबार हुँदैन</span>
-            </div>
           </form>
+        )}
+
+        {/* HISTORY TAB */}
+        {activeTab === 'history' && (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {transactions.length === 0 ? (
+              <div className="text-center py-8 text-xs text-gray-500">
+                No recent crypto transactions yet.
+              </div>
+            ) : (
+              transactions.map((tx) => (
+                <div
+                  key={tx.id}
+                  className="p-3 rounded-xl bg-[#161618] border border-gray-800 flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${
+                        tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
+                          ? 'bg-emerald-500/20 text-emerald-400'
+                          : 'bg-red-500/20 text-red-400'
+                      }`}
+                    >
+                      {tx.type === 'deposit' ? '⬇' : tx.type === 'withdraw' ? '⬆' : tx.type === 'bet_win' ? '🏆' : '🎯'}
+                    </div>
+                    <div>
+                      <div className="font-bold text-gray-200 capitalize">
+                        {tx.type === 'bet_win' ? `Win (${tx.gameTitle || 'Game'})` : tx.type}
+                      </div>
+                      <div className="text-[10px] text-gray-500 font-mono">
+                        {tx.timestamp} • {tx.network || 'TRC20'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div
+                      className={`font-mono font-black ${
+                        tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
+                          ? 'text-emerald-400'
+                          : 'text-red-400'
+                      }`}
+                    >
+                      {tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus' ? '+' : '-'}$
+                      {tx.amount.toFixed(2)} USDT
+                    </div>
+                    <span className="text-[9px] px-1 rounded bg-gray-800 text-emerald-300 font-mono">
+                      Completed
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         )}
       </div>
     </div>

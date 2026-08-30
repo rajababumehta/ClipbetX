@@ -1,4 +1,4 @@
-export type GameCategory = 'all' | 'slots' | 'live' | 'sports' | 'cards' | 'hard';
+export type GameCategory = 'all' | 'crypto' | 'slots' | 'live' | 'sports' | 'cards' | 'hard';
 
 export interface GameItem {
   id: string;
@@ -11,18 +11,51 @@ export interface GameItem {
   multiplier?: string;
   playersCount?: string;
   accentColor: string;
-  minBet?: number;
+  minBetUsdt: number;
+  maxBetUsdt?: number;
   isHardMode?: boolean;
+  provablyFair?: boolean;
 }
 
 export type AuthMode = 'login' | 'register';
 
-export type NavTab = 'home' | 'games' | 'wallet' | 'bonus' | 'profile' | 'download';
+export type NavTab = 'home' | 'games' | 'wallet' | 'bonus' | 'compliance' | 'profile' | 'download';
+
+export type CryptoNetwork = 'TRC20' | 'BEP20' | 'ERC20' | 'POLYGON' | 'SOL';
+
+export interface CryptoDepositDetails {
+  currency: string;
+  network: CryptoNetwork;
+  address: string;
+  qrCodeUrl?: string;
+  minDeposit: number;
+  confirmationsNeeded: number;
+  feePercent: number;
+}
+
+export interface Transaction {
+  id: string;
+  type: 'deposit' | 'withdraw' | 'bet_win' | 'bet_loss' | 'bonus';
+  amount: number;
+  currency: string;
+  network?: CryptoNetwork;
+  txHash?: string;
+  status: 'completed' | 'pending' | 'failed';
+  timestamp: string;
+  gameTitle?: string;
+}
 
 export interface UserProfile {
   isLoggedIn: boolean;
-  phone?: string;
+  emailOrPhone?: string;
   name?: string;
-  demoBalance: number;
+  usdtBalance: number;
+  vipLevel: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+  vipProgress: number; // 0-100%
+  trc20Address?: string;
   bonusClaimed: boolean;
+  kycStatus: 'Verified (Global Tier 1)' | 'Unverified';
+  countryCode: string;
+  countryName: string;
+  isAllowedJurisdiction: boolean;
 }

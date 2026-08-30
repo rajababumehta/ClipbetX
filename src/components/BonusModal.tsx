@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Gift, Sparkles, CheckCircle2, Trophy, Copy } from 'lucide-react';
+import { X, Gift, Sparkles, CheckCircle2, Trophy, Copy, Zap, ShieldCheck } from 'lucide-react';
 
 interface BonusModalProps {
   isOpen: boolean;
@@ -22,19 +22,20 @@ export const BonusModal: React.FC<BonusModalProps> = ({
 
   const handleClaim = () => {
     if (!bonusClaimed) {
-      onClaimBonus(2500);
+      onClaimBonus(50.0);
     }
   };
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
-    if (promoCode.trim().toUpperCase() === 'NEPAL2026' || promoCode.trim().toUpperCase() === 'CLIPBET') {
-      onClaimBonus(1000);
+    const cleanCode = promoCode.trim().toUpperCase();
+    if (cleanCode === 'CRYPTO2026' || cleanCode === 'TRC20BONUS' || cleanCode === 'CLIPBET') {
+      onClaimBonus(25.0);
       setPromoSuccess(true);
       setPromoCode('');
       setTimeout(() => setPromoSuccess(false), 3000);
     } else {
-      alert('अमान्य प्रोमो कोड! "NEPAL2026" वा "CLIPBET" प्रयास गर्नुहोस्।');
+      alert('Invalid code! Try "CRYPTO2026" or "TRC20BONUS" for free USDT credit.');
     }
   };
 
@@ -46,7 +47,7 @@ export const BonusModal: React.FC<BonusModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-up"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-up select-none"
       onClick={onClose}
     >
       <div
@@ -58,7 +59,7 @@ export const BonusModal: React.FC<BonusModalProps> = ({
             <div className="w-8 h-8 rounded-lg bg-[#ffd700]/15 border border-[#ffd700]/30 flex items-center justify-center text-[#ffd700]">
               <Gift className="w-4 h-4" />
             </div>
-            <h3 className="text-lg font-black text-white">बोनस र उपहार केन्द्र</h3>
+            <h3 className="text-lg font-black text-white">VIP & Crypto Rewards Vault</h3>
           </div>
           <button
             onClick={onClose}
@@ -69,11 +70,13 @@ export const BonusModal: React.FC<BonusModalProps> = ({
         </div>
 
         {/* Featured Bonus Banner */}
-        <div className="p-4 rounded-xl bg-gradient-to-br from-[#1A1A1C] to-[#111113] border border-gray-800 text-center mb-4 relative overflow-hidden">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#071c29] to-[#04111a] border border-emerald-500/30 text-center mb-4 relative overflow-hidden">
           <div className="text-3xl mb-1">🎁</div>
-          <h4 className="font-extrabold text-base text-[#ffd700]">१००% स्वागत डेमो बोनस</h4>
-          <p className="text-xs text-gray-400 mt-0.5">
-            तपाईंको डेमो खातामा तत्काल रु २,५०० थप्नुहोस्
+          <h4 className="font-extrabold text-base text-white">
+            200% Welcome Crypto Match
+          </h4>
+          <p className="text-xs text-gray-300 mt-0.5">
+            Instant +$50.00 USDT credited to your decentralized wallet
           </p>
 
           <button
@@ -82,18 +85,18 @@ export const BonusModal: React.FC<BonusModalProps> = ({
             className={`w-full py-3 rounded-xl font-extrabold text-xs mt-3 flex items-center justify-center gap-1.5 transition-all ${
               bonusClaimed
                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 cursor-default'
-                : 'bg-[#ffd700] text-[#001018] shadow-md hover:brightness-110 active:scale-95'
+                : 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95'
             }`}
           >
             {bonusClaimed ? (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>बोनस प्राप्त भइसक्यो (रु २,५०० थपियो)</span>
+                <span>Bonus Claimed (+$50.00 USDT Active)</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>अहिले नै दाबी गर्नुहोस् (रु २,५००)</span>
+                <span>Claim $50.00 USDT Welcome Bonus</span>
               </>
             )}
           </button>
@@ -102,13 +105,13 @@ export const BonusModal: React.FC<BonusModalProps> = ({
         {/* Promo code redemption */}
         <div className="p-3.5 rounded-xl bg-[#161618] border border-gray-800 mb-4">
           <div className="text-xs font-bold text-gray-200 mb-2 flex items-center justify-between">
-            <span>प्रोमो कोड रिडिम</span>
+            <span>Redeem Crypto Voucher Code</span>
             <button
-              onClick={() => copyCode('NEPAL2026')}
-              className="text-[10px] text-[#00e5ff] hover:underline flex items-center gap-1"
+              onClick={() => copyCode('CRYPTO2026')}
+              className="text-[10px] text-emerald-400 hover:underline flex items-center gap-1"
             >
               <Copy className="w-3 h-3" />
-              <span>{copied ? 'कपि भयो!' : 'कोड: NEPAL2026'}</span>
+              <span>{copied ? 'Copied!' : 'Code: CRYPTO2026'}</span>
             </button>
           </div>
 
@@ -117,43 +120,43 @@ export const BonusModal: React.FC<BonusModalProps> = ({
               type="text"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value)}
-              placeholder="प्रोमो कोड हाल्नुहोस् (उदा. NEPAL2026)"
-              className="flex-1 px-3 py-2 rounded-xl bg-[#111113] border border-gray-800 text-xs text-white uppercase placeholder-gray-500 focus:outline-none focus:border-[#00e5ff]"
+              placeholder="e.g. CRYPTO2026 or TRC20BONUS"
+              className="flex-1 px-3 py-2 rounded-xl bg-[#111113] border border-gray-800 text-xs text-white uppercase placeholder-gray-500 focus:outline-none focus:border-emerald-400 font-mono"
             />
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#00e5ff] text-[#001018] font-bold text-xs hover:brightness-110"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] font-bold text-xs hover:brightness-110"
             >
-              लागू
+              Apply
             </button>
           </form>
 
           {promoSuccess && (
             <div className="mt-2 text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>प्रोमो सफल! रु १,००० थपियो।</span>
+              <span>Voucher Applied! +$25.00 USDT added to balance.</span>
             </div>
           )}
         </div>
 
-        {/* VIP rewards track in Elegant Dark style */}
+        {/* VIP rewards track */}
         <div className="space-y-2">
-          <div className="text-xs font-bold text-gray-400">VIP क्लब तहहरू</div>
+          <div className="text-xs font-bold text-gray-400">VIP High-Roller Tiers</div>
           <div className="grid grid-cols-3 gap-2 text-center text-xs">
             <div className="p-2.5 rounded-xl bg-[#161618] border border-gray-800">
               <div className="text-lg">🥉</div>
-              <div className="font-bold text-gray-200 mt-1 text-[11px]">कांस्य</div>
-              <div className="text-[9px] text-gray-400">दैनिक ५% क्यासब्याक</div>
+              <div className="font-bold text-gray-200 mt-1 text-[11px]">Bronze</div>
+              <div className="text-[9px] text-gray-400">5% TRC20 Rakeback</div>
             </div>
             <div className="p-2.5 rounded-xl bg-[#161618] border border-gray-800">
               <div className="text-lg">🥈</div>
-              <div className="font-bold text-gray-200 mt-1 text-[11px]">चाँदी</div>
-              <div className="text-[9px] text-gray-400">दैनिक १०% क्यासब्याक</div>
+              <div className="font-bold text-gray-200 mt-1 text-[11px]">Silver</div>
+              <div className="text-[9px] text-gray-400">10% Weekly Lossback</div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#161618] border border-gray-800 bg-gradient-to-b from-[#ffd700]/10 to-transparent">
+            <div className="p-2.5 rounded-xl bg-[#161618] border border-emerald-500/30 bg-gradient-to-b from-emerald-500/10 to-transparent">
               <div className="text-lg">🥇</div>
-              <div className="font-bold text-[#ffd700] mt-1 text-[11px]">सुन</div>
-              <div className="text-[9px] text-[#ffd700]">दैनिक २०% + VIP</div>
+              <div className="font-bold text-emerald-400 mt-1 text-[11px]">Gold VIP</div>
+              <div className="text-[9px] text-emerald-300">20% Instant Rakeback</div>
             </div>
           </div>
         </div>

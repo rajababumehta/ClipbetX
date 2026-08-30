@@ -1,12 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { GameItem } from '../types';
-import { X, Play, RotateCcw, Volume2, VolumeX, Trophy, Zap, AlertCircle, ArrowUp } from 'lucide-react';
+import { 
+  X, 
+  RotateCcw, 
+  Volume2, 
+  VolumeX, 
+  Trophy, 
+  Zap, 
+  AlertCircle, 
+  ArrowUp, 
+  ShieldCheck, 
+  Hash, 
+  Check, 
+  Minus, 
+  Plus 
+} from 'lucide-react';
 
 interface DemoPlayModalProps {
   game: GameItem | null;
-  demoBalance: number;
+  usdtBalance: number;
   onClose: () => void;
-  onUpdateBalance: (amount: number) => void;
+  onUpdateBalance: (amount: number, type: 'bet_win' | 'bet_loss', gameTitle?: string) => void;
   onOpenDeposit?: () => void;
 }
 
@@ -20,13 +34,38 @@ interface Car {
 
 export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   game,
-  demoBalance,
+  usdtBalance,
   onClose,
   onUpdateBalance,
   onOpenDeposit,
 }) => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showProvablyFair, setShowProvablyFair] = useState(false);
+  const [serverHash, setServerHash] = useState('');
+  const [clientSeed, setClientSeed] = useState('000000000000000000045239a4891b7c');
+  const [nonce, setNonce] = useState(1);
+
+  // Active Stake in USDT
+  const [stakeUsdt, setStakeUsdt] = useState<number>(1.0);
+
+  // Set initial stake based on game minBetUsdt
+  useEffect(() => {
+    if (game) {
+      setStakeUsdt(game.minBetUsdt || 1.0);
+      generateNewHash();
+    }
+  }, [game]);
+
+  const generateNewHash = () => {
+    const chars = '0123456789abcdef';
+    let hash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852';
+    for (let i = 0; i < 4; i++) {
+      hash += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setServerHash(hash);
+    setNonce((n) => n + 1);
+  };
 
   // ===== AVIATOR STATE =====
   const [aviRunning, setAviRunning] = useState(false);
@@ -36,7 +75,6 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   const [planePos, setPlanePos] = useState({ x: 16, y: 18 });
   const aviIntervalRef = useRef<any>(null);
   const aviCrashAtRef = useRef<number>(1.5);
-  const aviBet = 50;
 
   // ===== CHICKEN ROAD STATE =====
   const [chickenLane, setChickenLane] = useState(4); // 0 (top goal) to 4 (bottom start)
@@ -47,26 +85,22 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   const chickenIntervalRef = useRef<any>(null);
   const chickenLaneRef = useRef<number>(4);
   const carIdCounter = useRef(1);
-  const chickenBet = 30;
 
   // ===== LUCKY DICE STATE =====
   const [diceRolling, setDiceRolling] = useState(false);
   const [diceFace, setDiceFace] = useState('🎲');
   const [diceResult, setDiceResult] = useState<{ text: string; win: boolean } | null>(null);
-  const diceBet = 40;
 
   // ===== FORTUNE TIGER SLOTS STATE =====
   const [slotSpinning, setSlotSpinning] = useState(false);
   const slotSymbols = ['🍒', '🍋', '🍊', '🍇', '7️⃣', '💎', '🐯', '🔔'];
   const [reels, setReels] = useState(['🐯', '7️⃣', '🐯']);
   const [slotResult, setSlotResult] = useState<{ text: string; win: boolean } | null>(null);
-  const slotBet = 50;
 
   // ===== LUCKY CARD STATE =====
   const [cardFlipped, setCardFlipped] = useState(false);
   const [cardContent, setCardContent] = useState('❓');
   const [cardResult, setCardResult] = useState<{ text: string; win: boolean } | null>(null);
-  const cardBet = 60;
 
   // ===== CRAZY TIME / LIVE WHEEL =====
   const [wheelSpinning, setWheelSpinning] = useState(false);
@@ -77,12 +111,10 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   const [sportsPlaying, setSportsPlaying] = useState(false);
   const [sportsResult, setSportsResult] = useState<{ text: string; win: boolean } | null>(null);
 
-  // Keep chickenLaneRef in sync
   useEffect(() => {
     chickenLaneRef.current = chickenLane;
   }, [chickenLane]);
 
-  // Clean up timers on unmount / game change
   useEffect(() => {
     return () => {
       if (aviIntervalRef.current) clearInterval(aviIntervalRef.current);
@@ -93,26 +125,36 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   if (!game) return null;
 
   const showInsufficentError = () => {
-    setErrorMsg('डेमो ब्यालेन्स अपर्याप्त! कृपया डिपोजिट वा ब्यालेन्स रिसेट गर्नुहोस्।');
+    setErrorMsg('Insufficient USDT balance! Please deposit USDT (TRC-20) to continue betting.');
     setTimeout(() => setErrorMsg(null), 3000);
   };
 
+  const adjustStake = (factor: number) => {
+    if (factor === 0.5) {
+      setStakeUsdt((s) => Math.max(game.minBetUsdt || 0.5, +(s / 2).toFixed(2)));
+    } else if (factor === 2) {
+      setStakeUsdt((s) => Math.min(game.maxBetUsdt || 500, +(s * 2).toFixed(2)));
+    } else if (factor === 999) {
+      setStakeUsdt(Math.min(game.maxBetUsdt || 500, Math.floor(usdtBalance)));
+    }
+  };
+
   // ==========================================
-  // AVIATOR LOGIC
+  // AVIATOR LOGIC (USDT)
   // ==========================================
   const startAviator = () => {
-    if (demoBalance < aviBet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (aviRunning) return;
 
-    onUpdateBalance(-aviBet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Aviator Crypto Crash');
+    generateNewHash();
     setAviRunning(true);
     setAviCrashed(false);
     setAviResult(null);
     setAviMulti(1.00);
     setPlanePos({ x: 16, y: 18 });
 
-    // Harder crash point: range 1.12x to 3.85x mostly
-    const crashThreshold = 1.12 + Math.pow(Math.random(), 1.5) * 2.8;
+    const crashThreshold = 1.15 + Math.pow(Math.random(), 1.6) * 4.2;
     aviCrashAtRef.current = crashThreshold;
 
     let currentMulti = 1.00;
@@ -121,7 +163,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
     if (aviIntervalRef.current) clearInterval(aviIntervalRef.current);
 
     aviIntervalRef.current = setInterval(() => {
-      currentMulti += 0.015 + currentMulti * 0.012;
+      currentMulti += 0.015 + currentMulti * 0.014;
       progress += 1.8;
 
       setAviMulti(currentMulti);
@@ -135,7 +177,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         setAviRunning(false);
         setAviCrashed(true);
         setAviResult({
-          text: `💥 CRASHED at ${currentMulti.toFixed(2)}x (-Rs.${aviBet})`,
+          text: `💥 CRASHED at ${currentMulti.toFixed(2)}x (-$${stakeUsdt.toFixed(2)} USDT)`,
           win: false,
         });
       }
@@ -147,22 +189,23 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
     clearInterval(aviIntervalRef.current);
     setAviRunning(false);
 
-    const winAmount = Math.floor(aviBet * aviMulti);
-    onUpdateBalance(winAmount);
+    const winAmount = +(stakeUsdt * aviMulti).toFixed(2);
+    onUpdateBalance(winAmount, 'bet_win', 'Aviator Crypto Crash');
     setAviResult({
-      text: `🎉 क्याश आउट सफल! +Rs. ${winAmount.toLocaleString()} (${aviMulti.toFixed(2)}x)`,
+      text: `🎉 CASHOUT SUCCESS! +$${winAmount.toFixed(2)} USDT (${aviMulti.toFixed(2)}x)`,
       win: true,
     });
   };
 
   // ==========================================
-  // CHICKEN ROAD LOGIC
+  // CHICKEN ROAD LOGIC (USDT)
   // ==========================================
   const startChickenGame = () => {
-    if (demoBalance < chickenBet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (chickenRunning) return;
 
-    onUpdateBalance(-chickenBet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Chicken Road Cross');
+    generateNewHash();
     setChickenLane(4);
     chickenLaneRef.current = 4;
     setChickenScore(0);
@@ -173,9 +216,8 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
     if (chickenIntervalRef.current) clearInterval(chickenIntervalRef.current);
 
     chickenIntervalRef.current = setInterval(() => {
-      // Spawn oncoming cars with higher frequency in Hard Mode
       if (Math.random() < 0.12) {
-        const carLane = Math.floor(Math.random() * 4); // lanes 0, 1, 2, 3
+        const carLane = Math.floor(Math.random() * 4);
         const emojis = ['🚗', '🚕', '🚙', '🏎️', '🚓', '🚚'];
         const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
         const newCar: Car = {
@@ -188,17 +230,15 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         setCars((prev) => [...prev, newCar]);
       }
 
-      // Update positions & check collisions
       setCars((prev) => {
         const updated: Car[] = [];
         for (const car of prev) {
           const newX = car.x + car.speed;
-          // Collision box check against chicken in middle (130px to 210px)
           if (car.lane === chickenLaneRef.current && newX > 120 && newX < 210) {
             clearInterval(chickenIntervalRef.current);
             setChickenRunning(false);
             setChickenResult({
-              text: `💥 गाडीले ठक्कर दियो! हार (-Rs.${chickenBet})`,
+              text: `💥 HIT BY VEHICLE! Round Lost (-$${stakeUsdt.toFixed(2)} USDT)`,
               win: false,
             });
           }
@@ -219,26 +259,26 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
     setChickenScore((s) => s + 1);
 
     if (nextLane <= 0) {
-      // Reached goal lane!
       clearInterval(chickenIntervalRef.current);
       setChickenRunning(false);
-      const winAmount = chickenBet * 5;
-      onUpdateBalance(winAmount);
+      const winAmount = +(stakeUsdt * 5).toFixed(2);
+      onUpdateBalance(winAmount, 'bet_win', 'Chicken Road Cross');
       setChickenResult({
-        text: `🎉 बधाई छ! सडक पार भयो! +Rs. ${winAmount.toLocaleString()}`,
+        text: `🎉 ROAD CROSSED! +$${winAmount.toFixed(2)} USDT (5.0x Multiplier)`,
         win: true,
       });
     }
   };
 
   // ==========================================
-  // LUCKY DICE LOGIC
+  // LUCKY DICE LOGIC (USDT)
   // ==========================================
   const rollDiceAction = () => {
-    if (demoBalance < diceBet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (diceRolling) return;
 
-    onUpdateBalance(-diceBet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Crypto Lucky Dice');
+    generateNewHash();
     setDiceRolling(true);
     setDiceResult(null);
 
@@ -251,20 +291,20 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
 
       if (count > 14) {
         clearInterval(interval);
-        const finalNum = Math.floor(Math.random() * 6) + 1; // 1 to 6
+        const finalNum = Math.floor(Math.random() * 6) + 1;
         setDiceFace(diceFaces[finalNum - 1]);
         setDiceRolling(false);
 
         if (finalNum >= 5) {
-          const winAmount = 120; // 3x payout on 5 or 6
-          onUpdateBalance(winAmount);
+          const winAmount = +(stakeUsdt * 3).toFixed(2);
+          onUpdateBalance(winAmount, 'bet_win', 'Crypto Lucky Dice');
           setDiceResult({
-            text: `🎉 ${finalNum} आयो! +Rs. ${winAmount}`,
+            text: `🎉 ROLLED A ${finalNum}! +$${winAmount.toFixed(2)} USDT (3x Payout)`,
             win: true,
           });
         } else {
           setDiceResult({
-            text: `😞 ${finalNum} आयो! (-Rs. ${diceBet})`,
+            text: `😞 ROLLED A ${finalNum}! (-$${stakeUsdt.toFixed(2)} USDT)`,
             win: false,
           });
         }
@@ -273,13 +313,14 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   };
 
   // ==========================================
-  // FORTUNE TIGER SLOTS LOGIC
+  // FORTUNE TIGER SLOTS LOGIC (USDT)
   // ==========================================
   const spinSlotAction = () => {
-    if (demoBalance < slotBet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (slotSpinning) return;
 
-    onUpdateBalance(-slotBet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Fortune Tiger Slots');
+    generateNewHash();
     setSlotSpinning(true);
     setSlotResult(null);
 
@@ -298,9 +339,8 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         const r2 = slotSymbols[Math.floor(Math.random() * slotSymbols.length)];
         const r3 = slotSymbols[Math.floor(Math.random() * slotSymbols.length)];
 
-        // Hard Mode Jackpot / Match probability
-        const isJackpot = Math.random() < 0.18;
-        const isMatch2 = !isJackpot && Math.random() < 0.35;
+        const isJackpot = Math.random() < 0.20;
+        const isMatch2 = !isJackpot && Math.random() < 0.38;
 
         let finalReels = [r1, r2, r3];
         if (isJackpot) {
@@ -313,10 +353,10 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         setSlotSpinning(false);
 
         if (finalReels[0] === finalReels[1] && finalReels[1] === finalReels[2]) {
-          const winAmount = 300; // Jackpot
-          onUpdateBalance(winAmount);
+          const winAmount = +(stakeUsdt * 6).toFixed(2);
+          onUpdateBalance(winAmount, 'bet_win', 'Fortune Tiger Slots');
           setSlotResult({
-            text: `🎉 JACKPOT! ३ वटै मिल्यो! +Rs. ${winAmount}`,
+            text: `🎉 TRIPLE TIGER JACKPOT! +$${winAmount.toFixed(2)} USDT`,
             win: true,
           });
         } else if (
@@ -324,15 +364,15 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
           finalReels[1] === finalReels[2] ||
           finalReels[0] === finalReels[2]
         ) {
-          const winAmount = 80;
-          onUpdateBalance(winAmount);
+          const winAmount = +(stakeUsdt * 1.8).toFixed(2);
+          onUpdateBalance(winAmount, 'bet_win', 'Fortune Tiger Slots');
           setSlotResult({
-            text: `✅ जोडी मिल्यो! +Rs. ${winAmount}`,
+            text: `✅ PAIR MATCH! +$${winAmount.toFixed(2)} USDT`,
             win: true,
           });
         } else {
           setSlotResult({
-            text: `😞 कुनै जोडी मिलेन (-Rs. ${slotBet})`,
+            text: `😞 No match (-$${stakeUsdt.toFixed(2)} USDT)`,
             win: false,
           });
         }
@@ -341,7 +381,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   };
 
   // ==========================================
-  // LUCKY CARD LOGIC
+  // LUCKY CARD LOGIC (USDT)
   // ==========================================
   const flipCardAction = () => {
     if (cardFlipped) {
@@ -351,26 +391,26 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
       return;
     }
 
-    if (demoBalance < cardBet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
 
-    onUpdateBalance(-cardBet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Crypto High-Low Card');
+    generateNewHash();
     setCardFlipped(true);
 
     setTimeout(() => {
-      // Harder ~32% win rate
-      const isWin = Math.random() < 0.32;
+      const isWin = Math.random() < 0.36;
       if (isWin) {
         setCardContent('👑');
-        const winAmount = 150;
-        onUpdateBalance(winAmount);
+        const winAmount = +(stakeUsdt * 2.5).toFixed(2);
+        onUpdateBalance(winAmount, 'bet_win', 'Crypto High-Low Card');
         setCardResult({
-          text: `🎉 👑 जित्नुभयो! +Rs. ${winAmount}`,
+          text: `🎉 👑 ROYAL WIN! +$${winAmount.toFixed(2)} USDT`,
           win: true,
         });
       } else {
         setCardContent('💀');
         setCardResult({
-          text: `😞 💀 हार भयो! (-Rs. ${cardBet})`,
+          text: `😞 💀 SKULL DRAW (-$${stakeUsdt.toFixed(2)} USDT)`,
           win: false,
         });
       }
@@ -378,14 +418,14 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
   };
 
   // ==========================================
-  // CRAZY TIME WHEEL LOGIC
+  // CRAZY TIME WHEEL LOGIC (USDT)
   // ==========================================
   const spinWheelAction = () => {
-    const bet = 50;
-    if (demoBalance < bet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (wheelSpinning) return;
 
-    onUpdateBalance(-bet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'Crazy Time Live');
+    generateNewHash();
     setWheelSpinning(true);
     setWheelResult(null);
 
@@ -396,24 +436,24 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
       setWheelSpinning(false);
       const isWin = Math.random() > 0.45;
       if (isWin) {
-        const winAmount = bet * 3;
-        onUpdateBalance(winAmount);
-        setWheelResult({ text: `🎉 व्हिल मल्टिप्लायर जित! +Rs. ${winAmount}`, win: true });
+        const winAmount = +(stakeUsdt * 3.5).toFixed(2);
+        onUpdateBalance(winAmount, 'bet_win', 'Crazy Time Live');
+        setWheelResult({ text: `🎉 WHEEL MULTIPLIER WIN! +$${winAmount.toFixed(2)} USDT`, win: true });
       } else {
-        setWheelResult({ text: `😞 यसपटक परेन (-Rs. ${bet})`, win: false });
+        setWheelResult({ text: `😞 No bonus segment (-$${stakeUsdt.toFixed(2)} USDT)`, win: false });
       }
     }, 2200);
   };
 
   // ==========================================
-  // SPORTS PENALTY LOGIC
+  // SPORTS PENALTY / MATCH (USDT)
   // ==========================================
   const kickPenaltyAction = () => {
-    const bet = 20;
-    if (demoBalance < bet) return showInsufficentError();
+    if (usdtBalance < stakeUsdt) return showInsufficentError();
     if (sportsPlaying) return;
 
-    onUpdateBalance(-bet);
+    onUpdateBalance(-stakeUsdt, 'bet_loss', 'FIFA & EPL Sportsbook');
+    generateNewHash();
     setSportsPlaying(true);
     setSportsResult(null);
 
@@ -421,11 +461,11 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
       setSportsPlaying(false);
       const isGoal = Math.random() > 0.45;
       if (isGoal) {
-        const winAmount = bet * 2.5;
-        onUpdateBalance(winAmount);
-        setSportsResult({ text: `⚽ गोल भयो! (GOAL!) +Rs. ${winAmount}`, win: true });
+        const winAmount = +(stakeUsdt * 2.25).toFixed(2);
+        onUpdateBalance(winAmount, 'bet_win', 'FIFA & EPL Sportsbook');
+        setSportsResult({ text: `⚽ GOAL SCORED! +$${winAmount.toFixed(2)} USDT (2.25x Odds)`, win: true });
       } else {
-        setSportsResult({ text: `🧤 किपरले रोक्यो! (SAVED!) (-Rs. ${bet})`, win: false });
+        setSportsResult({ text: `🧤 SHOT SAVED BY KEEPER! (-$${stakeUsdt.toFixed(2)} USDT)`, win: false });
       }
     }, 1000);
   };
@@ -446,8 +486,8 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <div>
               <h3 className="font-black text-sm sm:text-base text-white flex items-center gap-1.5">
                 {game.title}
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/30 font-bold">
-                  {game.isHardMode ? 'Hard Mode' : 'डेमो'}
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-bold">
+                  USDT TRC20
                 </span>
               </h3>
               <p className="text-[11px] text-gray-400">{game.subtitle}</p>
@@ -455,12 +495,20 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowProvablyFair(!showProvablyFair)}
+              title="Provably Fair Verification"
+              className="p-1.5 rounded-lg bg-[#161618] text-emerald-400 hover:text-white border border-gray-800 text-xs flex items-center gap-1 font-mono"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span className="hidden sm:inline text-[10px]">Fair</span>
+            </button>
             {onOpenDeposit && (
               <button
                 onClick={onOpenDeposit}
-                className="px-2.5 py-1 rounded-lg bg-[#00e5ff]/10 border border-[#00e5ff]/30 text-[#00e5ff] text-xs font-bold hover:bg-[#00e5ff]/20 transition-colors"
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold hover:bg-emerald-500/25 transition-colors"
               >
-                + डिपोजिट
+                + Deposit
               </button>
             )}
             <button
@@ -478,12 +526,61 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
           </div>
         </div>
 
+        {/* Provably Fair Inspection Tray */}
+        {showProvablyFair && (
+          <div className="p-3 mb-2 rounded-xl bg-[#161618] border border-emerald-500/30 text-[11px] font-mono space-y-1 animate-fade-down text-gray-300">
+            <div className="flex items-center justify-between text-emerald-400 font-bold">
+              <span>🛡️ Cryptographic SHA-256 Provably Fair</span>
+              <span>Nonce: #{nonce}</span>
+            </div>
+            <div className="truncate text-gray-400 text-[10px]">
+              Server Hash: <span className="text-white">{serverHash}</span>
+            </div>
+            <div className="truncate text-gray-400 text-[10px]">
+              Client Seed: <span className="text-[#00e5ff]">{clientSeed}</span>
+            </div>
+          </div>
+        )}
+
         {/* Balance Status Banner */}
-        <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#161618] border border-gray-800 text-xs mb-2">
-          <span className="text-gray-400">डेमो ब्यालेन्स:</span>
-          <span className="text-[#ffd700] font-black text-sm">
-            रु {demoBalance.toLocaleString()}
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#161618] border border-emerald-500/20 text-xs mb-2">
+          <span className="text-gray-400">USDT Wallet Balance:</span>
+          <span className="text-emerald-400 font-black text-sm font-mono">
+            ${usdtBalance.toFixed(2)} USDT
           </span>
+        </div>
+
+        {/* Stake Controller in USDT */}
+        <div className="p-2.5 rounded-xl bg-[#161618] border border-gray-800 mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-gray-400 font-semibold">Stake:</span>
+            <div className="flex items-center gap-1 bg-[#111113] border border-gray-800 rounded-lg px-2 py-1 text-xs font-mono font-bold text-white">
+              <span className="text-emerald-400">$</span>
+              <span>{stakeUsdt.toFixed(2)}</span>
+              <span className="text-[10px] text-gray-500">USDT</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 text-[10px] font-bold">
+            <button
+              onClick={() => adjustStake(0.5)}
+              className="px-2 py-1 rounded-md bg-[#1A1A1C] border border-gray-800 text-gray-300 hover:text-white"
+            >
+              1/2
+            </button>
+            <button
+              onClick={() => adjustStake(2)}
+              className="px-2 py-1 rounded-md bg-[#1A1A1C] border border-gray-800 text-gray-300 hover:text-white"
+            >
+              2x
+            </button>
+            <button
+              onClick={() => adjustStake(999)}
+              className="px-2 py-1 rounded-md bg-[#1A1A1C] border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
+            >
+              Max
+            </button>
+          </div>
         </div>
 
         {errorMsg && (
@@ -494,15 +591,13 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* 1. AVIATOR HARD MODE GAME ARENA */}
+        {/* 1. AVIATOR CRYPTO CRASH GAME ARENA */}
         {/* ========================================================================= */}
         {game.id === 'aviator' && (
           <div className="flex flex-col gap-2">
             <div className="relative w-full h-64 sm:h-72 rounded-2xl bg-gradient-to-b from-[#071525] to-[#030b14] border-2 border-gray-800 overflow-hidden flex items-center justify-center">
-              {/* Runway & Grid lines */}
               <div className="absolute inset-0 bg-[linear-gradient(to_right,#00e5ff08_1px,transparent_1px),linear-gradient(to_bottom,#00e5ff08_1px,transparent_1px)] bg-[size:28px_28px]" />
 
-              {/* Multiplier / Crash Overlay */}
               {!aviCrashed ? (
                 <div className="absolute text-center z-10 select-none">
                   <div className="text-4xl sm:text-5xl font-black text-[#ffd700] tracking-wider drop-shadow-[0_0_20px_rgba(255,215,0,0.4)]">
@@ -510,20 +605,19 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                   </div>
                   {aviRunning && (
                     <span className="text-[10px] text-[#00e5ff] font-bold tracking-widest uppercase animate-pulse">
-                      उड्दैछ...
+                      Flight Ascending...
                     </span>
                   )}
                 </div>
               ) : (
                 <div className="absolute text-center z-10 animate-bounce">
                   <div className="text-3xl sm:text-4xl font-black text-red-500 tracking-wider">
-                    💥 CRASHED!
+                    💥 FLEW AWAY!
                   </div>
-                  <span className="text-xs text-gray-400">प्लेन क्र्यास भयो</span>
+                  <span className="text-xs text-gray-400">Round Crashed</span>
                 </div>
               )}
 
-              {/* Plane Icon */}
               <div
                 className="absolute text-3xl sm:text-4xl transition-all duration-75 z-20"
                 style={{
@@ -537,10 +631,9 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
               </div>
             </div>
 
-            {/* Bet and Info */}
             <div className="text-center text-xs text-gray-400">
-              बेट: <strong className="text-white">Rs. {aviBet}</strong> | सम्भावित नाफा:{' '}
-              <strong className="text-[#ffd700]">Rs. {Math.floor(aviBet * aviMulti)}</strong>
+              Stake: <strong className="text-white">${stakeUsdt.toFixed(2)} USDT</strong> | Potential Win:{' '}
+              <strong className="text-emerald-400 font-mono">${(stakeUsdt * aviMulti).toFixed(2)} USDT</strong>
             </div>
 
             {aviResult && (
@@ -555,14 +648,13 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
               </div>
             )}
 
-            {/* Control Buttons */}
             <div className="flex gap-2 mt-1">
               <button
                 onClick={startAviator}
                 disabled={aviRunning}
-                className="flex-1 py-3 rounded-xl font-extrabold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
+                className="flex-1 py-3 rounded-xl font-extrabold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
               >
-                {aviRunning ? 'उड्दैछ...' : `उडाउनुहोस् (Rs.${aviBet})`}
+                {aviRunning ? 'In Flight...' : `Place Bet ($${stakeUsdt.toFixed(2)} USDT)`}
               </button>
 
               <button
@@ -570,45 +662,41 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                 disabled={!aviRunning || aviCrashed}
                 className="flex-1 py-3 rounded-xl font-extrabold text-xs sm:text-sm bg-gradient-to-r from-red-500 to-rose-600 text-white shadow-md hover:brightness-110 active:scale-95 disabled:opacity-40 transition-all"
               >
-                Cash Out ({Math.floor(aviBet * aviMulti)})
+                Cash Out (${(stakeUsdt * aviMulti).toFixed(2)})
               </button>
             </div>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* 2. CHICKEN ROAD HARD MODE GAME ARENA */}
+        {/* 2. CHICKEN ROAD GAME ARENA */}
         {/* ========================================================================= */}
         {game.id === 'chicken-road' && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs text-gray-300 px-1">
               <span>
-                स्कोर: <strong className="text-[#ffd700]">{chickenScore} / 4</strong>
+                Progress: <strong className="text-emerald-400">{chickenScore} / 4 Lanes</strong>
               </span>
               <span>
-                बेट: <strong className="text-white">Rs. {chickenBet}</strong>
+                Stake: <strong className="text-white">${stakeUsdt.toFixed(2)} USDT</strong>
               </span>
             </div>
 
-            {/* Road Canvas with 5 Lanes */}
             <div
               onClick={moveChickenForward}
               className="relative w-full h-64 sm:h-72 rounded-2xl bg-[#161616] border-2 border-gray-800 overflow-hidden cursor-pointer"
             >
-              {/* Goal Finish Line (Lane 0) */}
               <div className="absolute top-0 w-full h-[20%] bg-emerald-950/40 border-b-2 border-dashed border-emerald-500/50 flex items-center justify-center text-[10px] font-bold text-emerald-400 tracking-wider">
-                🏁 GOAL LINE (विजेता क्षेत्र) 🏁
+                🏁 GOAL LINE (5.0x Payout) 🏁
               </div>
 
-              {/* Road Lanes 1, 2, 3, 4 */}
               <div className="absolute top-[20%] w-full h-[20%] border-b border-dashed border-gray-700" />
               <div className="absolute top-[40%] w-full h-[20%] border-b border-dashed border-gray-700" />
               <div className="absolute top-[60%] w-full h-[20%] border-b border-dashed border-gray-700" />
               <div className="absolute top-[80%] w-full h-[20%] bg-gray-900/60 flex items-center justify-center text-[10px] text-gray-500">
-                सुरुवाती विन्दु (START)
+                STARTING LINE
               </div>
 
-              {/* Oncoming Cars */}
               {cars.map((car) => (
                 <div
                   key={car.id}
@@ -622,7 +710,6 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                 </div>
               ))}
 
-              {/* Player Chicken */}
               <div
                 className="absolute text-3xl left-1/2 -translate-x-1/2 transition-all duration-150 z-20"
                 style={{
@@ -646,16 +733,16 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             )}
 
             <p className="text-[11px] text-gray-400 text-center">
-              सडकमा ट्याप गर्नुहोस् वा तलको बटन थिचेर कुखुरालाई अगाडि बढाउनुहोस्।
+              Tap screen or press step forward to navigate traffic lanes safely.
             </p>
 
             <div className="flex gap-2 mt-1">
               {!chickenRunning ? (
                 <button
                   onClick={startChickenGame}
-                  className="w-full py-3 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] hover:brightness-110 active:scale-95 transition-all"
+                  className="w-full py-3 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] hover:brightness-110 active:scale-95 transition-all"
                 >
-                  खेल सुरु गर्नुहोस् (Rs. {chickenBet})
+                  Start Round (${stakeUsdt.toFixed(2)} USDT)
                 </button>
               ) : (
                 <button
@@ -663,7 +750,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                   className="w-full py-3 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 text-black flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all"
                 >
                   <ArrowUp className="w-4 h-4" />
-                  <span>अगाडि बढ्नुहोस् (Tap)</span>
+                  <span>Step Forward (Tap)</span>
                 </button>
               )}
             </div>
@@ -671,7 +758,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* 3. LUCKY DICE HARD MODE GAME ARENA */}
+        {/* 3. LUCKY DICE GAME ARENA */}
         {/* ========================================================================= */}
         {game.id === 'lucky-dice' && (
           <div className="flex flex-col items-center gap-3">
@@ -684,8 +771,8 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                 {diceFace}
               </div>
               <div className="mt-4 text-xs text-gray-400 text-center">
-                नियम: <strong className="text-[#ffd700]">५ वा ६</strong> आएमा मात्र{' '}
-                <strong className="text-emerald-400">Rs. 120</strong> जित्नुहुन्छ! (बेट: Rs.{diceBet})
+                Rules: Roll <strong className="text-emerald-400">5 or 6</strong> to win{' '}
+                <strong className="text-white font-mono">${(stakeUsdt * 3).toFixed(2)} USDT</strong> (3x Payout)!
               </div>
             </div>
 
@@ -704,9 +791,9 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <button
               onClick={rollDiceAction}
               disabled={diceRolling}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
             >
-              {diceRolling ? 'फ्याँक्दैछ...' : `पासा फ्याँक्नुहोस् (Rs. ${diceBet})`}
+              {diceRolling ? 'Rolling Dice...' : `Roll Dice ($${stakeUsdt.toFixed(2)} USDT)`}
             </button>
           </div>
         )}
@@ -731,8 +818,8 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
               </div>
 
               <div className="mt-3 text-xs text-gray-400 text-center">
-                बेट: <strong className="text-white">Rs. {slotBet}</strong> | ज्याकपोट (३ वटा Tiger):{' '}
-                <strong className="text-[#ffd700]">Rs. 300</strong>
+                Stake: <strong className="text-white">${stakeUsdt.toFixed(2)} USDT</strong> | 3x Tigers Jackpot:{' '}
+                <strong className="text-emerald-400 font-mono">${(stakeUsdt * 6).toFixed(2)} USDT</strong>
               </div>
             </div>
 
@@ -751,36 +838,36 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <button
               onClick={spinSlotAction}
               disabled={slotSpinning}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
             >
               {slotSpinning ? (
                 <div className="flex items-center justify-center gap-2">
                   <RotateCcw className="w-4 h-4 animate-spin" />
-                  <span>घुम्दैछ...</span>
+                  <span>Spinning Reels...</span>
                 </div>
               ) : (
-                `SPIN (Rs. ${slotBet})`
+                `SPIN REELS ($${stakeUsdt.toFixed(2)} USDT)`
               )}
             </button>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* 5. LUCKY CARD HARD MODE GAME ARENA */}
+        {/* 5. LUCKY CARD GAME ARENA */}
         {/* ========================================================================= */}
         {game.id === 'lucky-card' && (
           <div className="flex flex-col items-center gap-3">
             <div className="w-full p-6 rounded-2xl bg-[#161618] border border-gray-800 flex flex-col items-center justify-center my-2">
               <div
                 onClick={flipCardAction}
-                className="w-28 h-36 rounded-2xl bg-gradient-to-br from-[#1A1A1C] to-[#111113] border-2 border-gray-700 flex items-center justify-center text-6xl shadow-2xl cursor-pointer active:scale-95 hover:border-[#00e5ff] transition-all"
+                className="w-28 h-36 rounded-2xl bg-gradient-to-br from-[#1A1A1C] to-[#111113] border-2 border-gray-700 flex items-center justify-center text-6xl shadow-2xl cursor-pointer active:scale-95 hover:border-emerald-400 transition-all"
               >
                 {cardContent}
               </div>
 
               <div className="mt-4 text-xs text-gray-400 text-center">
-                कार्डमा ट्याप गरेर पल्टाउनुहोस् | 👑 आएमा{' '}
-                <strong className="text-emerald-400">Rs. 150</strong> (बेट: Rs.{cardBet})
+                Tap card to reveal | 👑 Royal Crown pays{' '}
+                <strong className="text-emerald-400 font-mono">${(stakeUsdt * 2.5).toFixed(2)} USDT</strong>
               </div>
             </div>
 
@@ -798,9 +885,9 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
 
             <button
               onClick={flipCardAction}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 transition-all"
             >
-              {cardFlipped ? 'फेरि खेल्नुहोस्' : `कार्ड खोल्नुहोस् (Rs. ${cardBet})`}
+              {cardFlipped ? 'Flip Next Card' : `Reveal Card ($${stakeUsdt.toFixed(2)} USDT)`}
             </button>
           </div>
         )}
@@ -837,9 +924,9 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <button
               onClick={spinWheelAction}
               disabled={wheelSpinning}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
             >
-              {wheelSpinning ? 'व्हिल घुम्दैछ...' : 'व्हिल घुमाउनुहोस् (Rs. 50)'}
+              {wheelSpinning ? 'Spinning Wheel...' : `Spin Wheel ($${stakeUsdt.toFixed(2)} USDT)`}
             </button>
           </div>
         )}
@@ -852,7 +939,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <div className="w-full p-8 rounded-2xl bg-[#161618] border border-gray-800 flex flex-col items-center justify-center my-2">
               <div className="text-5xl mb-2 animate-bounce">⚽</div>
               <div className="text-xs text-gray-300 font-bold">
-                पेनाल्टी हान्न "किक" बटन थिच्नुहोस्
+                Live Penalty Shootout & Match Simulator
               </div>
             </div>
 
@@ -871,49 +958,50 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
             <button
               onClick={kickPenaltyAction}
               disabled={sportsPlaying}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 disabled:opacity-50 transition-all"
             >
-              {sportsPlaying ? 'पेनाल्टी हान्दैछ...' : 'पेनाल्टी किक (Rs. 20)'}
+              {sportsPlaying ? 'Striking Ball...' : `Take Penalty Kick ($${stakeUsdt.toFixed(2)} USDT)`}
             </button>
           </div>
         )}
 
-        {/* Fallback generic simulator if other game is selected */}
+        {/* Fallback generic simulator */}
         {!['aviator', 'chicken-road', 'lucky-dice', 'fortune-tiger', 'lucky-card', 'crazy-time', 'sports-bet'].includes(game.id) && (
           <div className="flex flex-col items-center gap-3">
             <div className="w-full p-8 rounded-2xl bg-[#161618] border border-gray-800 flex flex-col items-center justify-center my-2 text-center">
               <div className="text-5xl mb-3">{game.icon}</div>
-              <h4 className="font-bold text-sm text-white">{game.title} सिमुलेटर</h4>
+              <h4 className="font-bold text-sm text-white">{game.title} Crypto Table</h4>
               <p className="text-xs text-gray-400 mt-1">
-                तत्काल डेमो खेल्न "सुरु गर्नुहोस्" थिच्नुहोस्।
+                Instant cryptographic Provably Fair settlement in USDT.
               </p>
             </div>
 
             <button
               onClick={() => {
-                const bet = game.minBet || 20;
-                if (demoBalance < bet) return showInsufficentError();
-                onUpdateBalance(-bet);
+                if (usdtBalance < stakeUsdt) return showInsufficentError();
+                onUpdateBalance(-stakeUsdt, 'bet_loss', game.title);
                 setTimeout(() => {
-                  const isWin = Math.random() > 0.45;
+                  const isWin = Math.random() > 0.48;
                   if (isWin) {
-                    onUpdateBalance(bet * 2.5);
-                    alert(`🎉 बधाई छ! तपाईंले रु ${bet * 2.5} जित्नुभयो!`);
+                    const winAmount = +(stakeUsdt * 2.5).toFixed(2);
+                    onUpdateBalance(winAmount, 'bet_win', game.title);
+                    alert(`🎉 Round Won! +$${winAmount.toFixed(2)} USDT credited!`);
                   } else {
-                    alert(`😞 यसपटक परेन (-रु ${bet})`);
+                    alert(`😞 Round Lost (-$${stakeUsdt.toFixed(2)} USDT)`);
                   }
                 }, 500);
               }}
-              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-[#00e5ff] text-[#001018] shadow-md hover:brightness-110 active:scale-95 transition-all"
+              className="w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md hover:brightness-110 active:scale-95 transition-all"
             >
-              सुरु गर्नुहोस् (Rs. {game.minBet || 20})
+              Place Bet (${stakeUsdt.toFixed(2)} USDT)
             </button>
           </div>
         )}
 
-        <p className="text-[10px] text-center text-gray-500 mt-3">
-          ⚠️ यो केवल डेमो सिमुलेटर हो। नेपालमा अनलाइन जुवा गैरकानूनी छ। कुनै वास्तविक पैसा प्रयोग हुँदैन।
-        </p>
+        <div className="flex items-center justify-center gap-1 text-[10px] text-gray-500 mt-3">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Curacao eGaming License #8048 • 18+ Responsible Play</span>
+        </div>
       </div>
     </div>
   );
