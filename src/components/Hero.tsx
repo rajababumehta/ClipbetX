@@ -34,7 +34,7 @@ export const Hero: React.FC<HeroProps> = ({
   const pad = (n: number) => String(n).padStart(2, '0');
 
   return (
-    <section className="relative pt-20 pb-6 px-2 sm:px-4 text-center overflow-hidden">
+    <section className="relative pt-14 sm:pt-16 pb-6 px-2 sm:px-4 text-center overflow-hidden">
       {/* Hero Master Container */}
       <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-[#071d2b] via-[#081726] to-[#04121d] border border-gray-800 p-6 sm:p-10 shadow-[0_10px_40px_rgba(0,0,0,0.6)] flex flex-col items-center">
         {/* Ambient Glows */}

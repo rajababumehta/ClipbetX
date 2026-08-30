@@ -5,7 +5,7 @@ interface DisclaimerFooterProps {
   onOpenCompliance?: () => void;
 }
 
-export const DisclaimerFooter: React.FC<DisclaimerFooterProps> = ({ onOpenCompliance }) => {
+export const DisclaimerFooter: React.FC<DisclaimerFooterProps> = () => {
   return (
     <footer className="pt-4 pb-28 px-4 max-w-5xl mx-auto text-center">
       {/* International Regulatory & Nepal Notice Banner */}
@@ -22,14 +22,6 @@ export const DisclaimerFooter: React.FC<DisclaimerFooterProps> = ({ onOpenCompli
             clipbetX is an international crypto casino and sportsbook operated offshore. Online domestic gambling is not permitted in certain jurisdictions including Nepal. Users from restricted territories must respect national laws and not engage in prohibited real-money gaming activities.
           </p>
         </div>
-        {onOpenCompliance && (
-          <button
-            onClick={onOpenCompliance}
-            className="px-3 py-1.5 rounded-lg bg-[#1A1A1C] border border-gray-700 text-[#00e5ff] text-xs font-bold hover:text-white flex-shrink-0"
-          >
-            View Jurisdictions
-          </button>
-        )}
       </div>
 
       {/* Trust & Safety Badges */}
