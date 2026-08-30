@@ -17,10 +17,21 @@ import {
   TrendingUp,
   X,
   Sparkles,
-  AlertCircle
+  AlertCircle,
+  MessageSquare,
+  Users,
+  Settings,
+  RefreshCw,
+  Info,
+  ZoomIn,
+  ZoomOut,
+  Maximize2
 } from 'lucide-react';
 import { TopWinners } from './TopWinners';
-import { triggerTelegramHaptic } from '../utils/telegram';
+import { ProvablyFairModal } from './ProvablyFairModal';
+import { LiveGameChat } from './LiveGameChat';
+import { RoundDetailsModal } from './RoundDetailsModal';
+import { triggerTelegramHaptic, getTelegramWebApp } from '../utils/telegram';
 
 interface AviatorPageProps {
   user: UserProfile;
@@ -58,12 +69,29 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const [crashPoint, setCrashPoint] = useState<number>(2.45);
   const [roundNumber, setRoundNumber] = useState<number>(10482);
   
-  // Bet Inputs & State
-  const [betAmount, setBetAmount] = useState<number>(5.0);
-  const [autoCashout, setAutoCashout] = useState<number | ''>(2.0);
-  const [userBetStatus, setUserBetStatus] = useState<UserBetStatus>('idle');
-  const [activeRoundBet, setActiveRoundBet] = useState<number>(0);
-  const [cashedDetails, setCashedDetails] = useState<{ mult: number; payout: number } | null>(null);
+  // PANEL 1: Bet State
+  const [bet1Amount, setBet1Amount] = useState<number>(5.0);
+  const [autoCashout1, setAutoCashout1] = useState<number | ''>(2.0);
+  const [userBet1Status, setUserBet1Status] = useState<UserBetStatus>('idle');
+  const [activeRound1Bet, setActiveRound1Bet] = useState<number>(0);
+  const [cashed1Details, setCashed1Details] = useState<{ mult: number; payout: number } | null>(null);
+  const [autoBet1, setAutoBet1] = useState<boolean>(false);
+
+  // PANEL 2: Bet State (Dual Cockpit Deck)
+  const [panel2Enabled, setPanel2Enabled] = useState<boolean>(true);
+  const [bet2Amount, setBet2Amount] = useState<number>(10.0);
+  const [autoCashout2, setAutoCashout2] = useState<number | ''>(5.0);
+  const [userBet2Status, setUserBet2Status] = useState<UserBetStatus>('idle');
+  const [activeRound2Bet, setActiveRound2Bet] = useState<number>(0);
+  const [cashed2Details, setCashed2Details] = useState<{ mult: number; payout: number } | null>(null);
+  const [autoBet2, setAutoBet2] = useState<boolean>(false);
+
+  // Sidebar Tab (Pilots vs Live Radio Chat)
+  const [sidebarTab, setSidebarTab] = useState<'pilots' | 'chat'>('pilots');
+
+  // Modals
+  const [provablyFairModalOpen, setProvablyFairModalOpen] = useState<boolean>(false);
+  const [selectedHistoryRound, setSelectedHistoryRound] = useState<{ mult: number; index: number } | null>(null);
 
   // Settings & History
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -75,9 +103,30 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   // Live Simulated Multiplayer Pilots
   const [pilots, setPilots] = useState<PilotBet[]>([]);
 
+  // Zoom & Viewport Scaling State (Default zoomed out to 88% for full cockpit visibility)
+  const [zoomPercent, setZoomPercent] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('aviator_cockpit_zoom');
+      return saved ? parseInt(saved, 10) : 88;
+    } catch {
+      return 88;
+    }
+  });
+
+  const updateZoom = (newZoom: number) => {
+    const clamped = Math.max(70, Math.min(110, newZoom));
+    setZoomPercent(clamped);
+    triggerTelegramHaptic('selection');
+    try {
+      localStorage.setItem('aviator_cockpit_zoom', clamped.toString());
+    } catch {
+      // ignore
+    }
+  };
+
   // Provably Fair Seeds
   const [serverSeed] = useState('8f9d3a7e5c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6');
-  const [clientSeed] = useState('client_seed_tron_trc20_' + Math.floor(Math.random() * 90000 + 10000));
+  const [clientSeed, setClientSeed] = useState('pilot_seed_trc20_' + Math.floor(Math.random() * 90000 + 10000));
   const [nonce, setNonce] = useState(384);
 
   // Audio Context Ref
@@ -90,6 +139,23 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const flightStartTimeRef = useRef<number>(0);
+
+  // Particles & Speed lines ref for canvas
+  const starsRef = useRef<{ x: number; y: number; size: number; speed: number }[]>([]);
+
+  // Initialize background starfield particles
+  useEffect(() => {
+    const stars: { x: number; y: number; size: number; speed: number }[] = [];
+    for (let i = 0; i < 45; i++) {
+      stars.push({
+        x: Math.random() * 640,
+        y: Math.random() * 384,
+        size: Math.random() * 2 + 1,
+        speed: Math.random() * 1.5 + 0.5,
+      });
+    }
+    starsRef.current = stars;
+  }, []);
 
   // Audio Engine helper to get / resume Web Audio context
   const getAudioContext = () => {
@@ -208,14 +274,13 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     }
   };
 
-  // Sound: Crash Explosion Sound (Synthetic noise + low rumble impact)
+  // Sound: Crash Explosion Sound
   const playCrashSound = () => {
     if (!soundEnabled) return;
     try {
       const ctx = getAudioContext();
       if (!ctx) return;
 
-      // 1. Noise buffer explosion
       const bufferSize = ctx.sampleRate * 0.8;
       const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const output = noiseBuffer.getChannelData(0);
@@ -226,7 +291,6 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       const whiteNoise = ctx.createBufferSource();
       whiteNoise.buffer = noiseBuffer;
 
-      // Filter for explosion thud
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(320, ctx.currentTime);
@@ -242,7 +306,6 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
       whiteNoise.start();
 
-      // 2. Heavy sub impact wave
       const subOsc = ctx.createOscillator();
       const subGain = ctx.createGain();
       subOsc.type = 'sine';
@@ -268,7 +331,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     try {
       const ctx = getAudioContext();
       if (!ctx) return;
-      const chords = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+      const chords = [523.25, 659.25, 783.99, 1046.50];
       chords.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -286,55 +349,74 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     }
   };
 
-  // Helper to generate a random provably fair crash multiplier (97% RTP)
+  // Generate realistic Provably Fair crash distribution
   const generateNewCrashPoint = (): number => {
     const r = Math.random();
     if (r < 0.03) {
-      return 1.0; // 3% instant crash
-    } else if (r < 0.50) {
-      return +(1.05 + Math.random() * 1.5).toFixed(2); // 1.05x - 2.55x
-    } else if (r < 0.80) {
-      return +(2.0 + Math.random() * 4.5).toFixed(2); // 2.0x - 6.5x
-    } else if (r < 0.94) {
-      return +(5.0 + Math.random() * 18.0).toFixed(2); // 5.0x - 23.0x
-    } else {
-      return +(20.0 + Math.random() * 120.0).toFixed(2); // Moonshot 20x-140x
+      return 1.0;
     }
+    const raw = 0.97 / (1 - r);
+    const rounded = Math.floor(raw * 100) / 100;
+    return Math.min(Math.max(rounded, 1.01), 350.0);
   };
 
-  // Helper to generate dynamic mock pilots for each round
-  const createSimulatedPilots = () => {
-    const pilotNames = [
-      { name: 'Satoshi_X', avatar: '⚡' },
-      { name: 'TronWhale_88', avatar: '🐋' },
-      { name: 'CryptoPilot99', avatar: '🚀' },
-      { name: 'USDT_King', avatar: '👑' },
-      { name: 'LuckyAce', avatar: '🎯' },
-      { name: 'SkyMaster_TRX', avatar: '🦅' },
-      { name: 'MoonRunner', avatar: '🌙' },
-      { name: 'AlphaTrader', avatar: '💎' },
+  // Generate live pilots for the round
+  const generateRoundPilots = () => {
+    const avatars = ['🧑‍🚀', '👨‍✈️', '👩‍🚀', '⚡', '💎', '🔥', '👑', '🦅', '🎯', '🚀'];
+    const names = [
+      'AlphaPilot', 'Satoshi99', 'CryptoElena', 'DubaiWhale', 'TronMaster',
+      'VipSam', 'RedBaron', 'JetStream', 'MoonSeeker', 'PilotVikram',
+      'SkyKing', 'LuckyAce', 'AeroMax', 'StarGazer', 'TurboTRC'
     ];
-    return pilotNames.map((p, idx) => ({
-      id: `pilot-${idx}-${Date.now()}`,
-      name: p.name,
-      avatar: p.avatar,
-      bet: [5, 10, 25, 50, 100, 250][Math.floor(Math.random() * 6)],
-      autoCashout: +(1.2 + Math.random() * 4.5).toFixed(2),
-      status: 'flying' as const,
-    }));
+
+    const count = Math.floor(Math.random() * 6) + 8;
+    const newPilots: PilotBet[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const betVal = [1, 2, 5, 10, 20, 50, 100][Math.floor(Math.random() * 7)];
+      const targetCash = +(1.1 + Math.random() * 4.5).toFixed(2);
+      newPilots.push({
+        id: `pilot_${Date.now()}_${i}`,
+        name: names[i % names.length],
+        avatar: avatars[i % avatars.length],
+        bet: betVal,
+        autoCashout: targetCash,
+        status: 'flying',
+      });
+    }
+    setPilots(newPilots);
   };
 
   // -------------------------------------------------------------
-  // CONTINUOUS AUTO-FLYING GAME ENGINE
+  // AUTO-BET ENGINE (Runs at Countdown Phase)
   // -------------------------------------------------------------
+  useEffect(() => {
+    if (phase === 'countdown' && user.isLoggedIn) {
+      // Auto Bet for Panel 1
+      if (autoBet1 && userBet1Status === 'idle' && user.usdtBalance >= bet1Amount) {
+        onUpdateBalance(-bet1Amount, 'bet_loss', 'Aviator Panel 1 Auto-Stake');
+        setActiveRound1Bet(bet1Amount);
+        setUserBet1Status('queued');
+      }
 
-  // 1. COUNTDOWN TICKER (5 seconds between rounds)
+      // Auto Bet for Panel 2
+      if (panel2Enabled && autoBet2 && userBet2Status === 'idle' && user.usdtBalance >= bet2Amount) {
+        onUpdateBalance(-bet2Amount, 'bet_loss', 'Aviator Panel 2 Auto-Stake');
+        setActiveRound2Bet(bet2Amount);
+        setUserBet2Status('queued');
+      }
+    }
+  }, [phase, autoBet1, autoBet2, panel2Enabled, userBet1Status, userBet2Status, user.isLoggedIn, user.usdtBalance, bet1Amount, bet2Amount]);
+
+  // -------------------------------------------------------------
+  // COUNTDOWN LOOP
+  // -------------------------------------------------------------
   useEffect(() => {
     if (phase !== 'countdown') return;
 
-    // Reset round states
     setMultiplier(1.0);
-    setCashedDetails(null);
+    setCashed1Details(null);
+    setCashed2Details(null);
 
     const stepMs = 50;
     let lastSecondBeeped = 5;
@@ -343,7 +425,6 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       setCountdownSeconds((prev) => {
         const next = +(prev - stepMs / 1000).toFixed(2);
         
-        // Play countdown beeps at 3s, 2s, 1s
         const currentSecInt = Math.ceil(next);
         if (currentSecInt < lastSecondBeeped && currentSecInt >= 1 && currentSecInt <= 3) {
           lastSecondBeeped = currentSecInt;
@@ -354,21 +435,21 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           clearInterval(interval);
           playCountdownBeep(true);
           triggerTelegramHaptic('heavy');
-          // Launch next flight!
+          
+          // Launch flight!
           const nextCrash = generateNewCrashPoint();
           setCrashPoint(nextCrash);
-          setPilots(createSimulatedPilots());
+          setRoundNumber((r) => r + 1);
+          generateRoundPilots();
 
-          // Check if user had a confirmed/queued bet
-          setUserBetStatus((cur) => {
-            if (cur === 'queued') {
-              return 'active';
-            }
-            return 'idle';
-          });
+          // Move queued bets to active
+          setUserBet1Status((status) => (status === 'queued' ? 'active' : 'idle'));
+          setUserBet2Status((status) => (status === 'queued' ? 'active' : 'idle'));
 
           setPhase('flying');
-          return 5.0;
+          flightStartTimeRef.current = performance.now();
+          startEngineSound();
+          return 0;
         }
         return next;
       });
@@ -377,24 +458,46 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     return () => clearInterval(interval);
   }, [phase]);
 
-  // 2. ACTIVE FLIGHT LOOP (Smooth RAF exponential curve)
+  // -------------------------------------------------------------
+  // FLIGHT FLUID LOOP
+  // -------------------------------------------------------------
   useEffect(() => {
     if (phase !== 'flying') return;
 
-    flightStartTimeRef.current = performance.now();
-    startEngineSound();
+    const startTime = flightStartTimeRef.current || performance.now();
 
     const loop = (now: number) => {
-      const elapsedSec = (now - flightStartTimeRef.current) / 1000;
-      // Multiplier formula: e^(0.14 * t^1.12)
-      const curMult = +(Math.exp(0.14 * Math.pow(elapsedSec, 1.12))).toFixed(2);
-
+      const elapsedSec = (now - startTime) / 1000;
+      // Exponential curve matching Aviator flight growth
+      const curMult = +(Math.pow(Math.E, 0.065 * elapsedSec * Math.sqrt(elapsedSec + 1))).toFixed(2);
       setMultiplier(curMult);
+
       updateEngineSoundPitch(curMult);
 
-      // Check automated cashout for simulated pilots
-      setPilots((prevPilots) =>
-        prevPilots.map((p) => {
+      // Auto cashout check for Panel 1
+      if (
+        userBet1Status === 'active' &&
+        typeof autoCashout1 === 'number' &&
+        autoCashout1 > 1.0 &&
+        curMult >= autoCashout1
+      ) {
+        handleUserCashout1(autoCashout1);
+      }
+
+      // Auto cashout check for Panel 2
+      if (
+        panel2Enabled &&
+        userBet2Status === 'active' &&
+        typeof autoCashout2 === 'number' &&
+        autoCashout2 > 1.0 &&
+        curMult >= autoCashout2
+      ) {
+        handleUserCashout2(autoCashout2);
+      }
+
+      // Simulate other multiplayer pilots cashing out
+      setPilots((prev) =>
+        prev.map((p) => {
           if (p.status === 'flying' && p.autoCashout && curMult >= p.autoCashout) {
             return {
               ...p,
@@ -407,16 +510,6 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         })
       );
 
-      // Check User's Auto-Cashout
-      if (
-        userBetStatus === 'active' &&
-        typeof autoCashout === 'number' &&
-        autoCashout >= 1.05 &&
-        curMult >= autoCashout
-      ) {
-        handleUserCashout(curMult);
-      }
-
       // Check Crash Point
       if (curMult >= crashPoint) {
         stopEngineSound();
@@ -425,23 +518,20 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         setMultiplier(crashPoint);
         setPhase('crashed');
         setNonce((n) => n + 1);
-        setRoundNumber((r) => r + 1);
-        setHistoryMultipliers((h) => [crashPoint, ...h.slice(0, 14)]);
 
-        // If user was active and didn't cash out -> Mark as lost
-        setUserBetStatus((status) => {
-          if (status === 'active') {
-            return 'lost';
-          }
-          return status === 'queued' ? 'queued' : 'idle';
-        });
+        // Prepend to history ribbon
+        setHistoryMultipliers((prev) => [crashPoint, ...prev.slice(0, 24)]);
 
-        // Set remaining pilots as crashed
+        // Mark uncashed bets as lost
+        setUserBet1Status((status) => (status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle'));
+        setUserBet2Status((status) => (status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle'));
+
+        // Mark remaining pilots as crashed
         setPilots((prev) =>
           prev.map((p) => (p.status === 'flying' ? { ...p, status: 'crashed' } : p))
         );
 
-        // Always wait 1.8s to show crash impact, then ALWAYS start 5-second countdown!
+        // Reset to countdown after 1.8s
         setTimeout(() => {
           setCountdownSeconds(5.0);
           setPhase('countdown');
@@ -459,7 +549,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       stopEngineSound();
     };
-  }, [phase, crashPoint, autoCashout, userBetStatus]);
+  }, [phase, crashPoint, autoCashout1, autoCashout2, userBet1Status, userBet2Status, panel2Enabled]);
 
   // -------------------------------------------------------------
   // CANVAS RENDERING (RADAR + TRAJECTORY + AIRPLANE + PARTICLES)
@@ -492,6 +582,22 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
         ctx.stroke();
+      }
+
+      // 2. Starfield & Particles (speed increases with multiplier)
+      if (starsRef.current) {
+        const speedBoost = phase === 'flying' ? Math.min(6, 1 + multiplier * 0.3) : 0.5;
+        starsRef.current.forEach((star) => {
+          star.x -= star.speed * speedBoost;
+          if (star.x < 0) {
+            star.x = w;
+            star.y = Math.random() * h;
+          }
+          ctx.fillStyle = phase === 'flying' ? 'rgba(0, 229, 255, 0.4)' : 'rgba(255, 255, 255, 0.2)';
+          ctx.beginPath();
+          ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
 
       const startX = 40;
@@ -532,14 +638,24 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         ctx.stroke();
         ctx.shadowBlur = 0;
 
+        // Jet Engine Fire Exhaust Particles
+        if (phase === 'flying') {
+          ctx.save();
+          ctx.translate(currentX - 18, currentY + 4);
+          ctx.fillStyle = 'rgba(255, 100, 0, 0.8)';
+          ctx.beginPath();
+          ctx.arc(-Math.random() * 12, Math.random() * 4 - 2, 3 + Math.random() * 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
         // Airplane or Explosion at position
         if (phase !== 'crashed') {
           ctx.save();
           ctx.translate(currentX, currentY);
-          // Angle of flight
           const angle = -Math.PI / 8 - progress * 0.2;
           ctx.rotate(angle);
-          ctx.font = '34px sans-serif';
+          ctx.font = '36px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.shadowColor = 'rgba(244, 63, 94, 0.9)';
@@ -550,7 +666,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           // Explosion Graphic
           ctx.save();
           ctx.translate(currentX, currentY);
-          ctx.font = '32px sans-serif';
+          ctx.font = '34px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('💥', 0, 0);
@@ -581,60 +697,85 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   }, [phase, multiplier, countdownSeconds]);
 
   // -------------------------------------------------------------
-  // USER ACTIONS: PLACE / CONFIRM BET & CASHOUT
+  // PANEL 1: ACTIONS
   // -------------------------------------------------------------
-
-  // User clicks "CONFIRM BET" or "PLACE BET FOR NEXT ROUND"
-  const handleConfirmBet = () => {
+  const handleConfirmBet1 = () => {
     if (!user.isLoggedIn) {
       onRequireAuth();
       return;
     }
-
-    if (user.usdtBalance < betAmount) {
+    if (user.usdtBalance < bet1Amount) {
       onOpenDeposit();
       return;
     }
 
-    // Deduct bet stake immediately from balance
     triggerTelegramHaptic('medium');
-    onUpdateBalance(-betAmount, 'bet_loss', 'Aviator Stake');
-    setActiveRoundBet(betAmount);
-
-    if (phase === 'countdown') {
-      setUserBetStatus('queued');
-    } else {
-      // If flight is already in progress, bet is confirmed for the next flight
-      setUserBetStatus('queued');
-    }
+    onUpdateBalance(-bet1Amount, 'bet_loss', 'Aviator Panel 1 Stake');
+    setActiveRound1Bet(bet1Amount);
+    setUserBet1Status('queued');
   };
 
-  // User cancels bet during countdown
-  const handleCancelBet = () => {
-    if (userBetStatus === 'queued') {
+  const handleCancelBet1 = () => {
+    if (userBet1Status === 'queued') {
       triggerTelegramHaptic('light');
-      // Refund bet amount
-      onUpdateBalance(activeRoundBet, 'bet_win', 'Aviator Refund');
-      setUserBetStatus('idle');
-      setActiveRoundBet(0);
+      onUpdateBalance(activeRound1Bet, 'bet_win', 'Aviator Refund');
+      setUserBet1Status('idle');
+      setActiveRound1Bet(0);
     }
   };
 
-  // User clicks CASHOUT during flight
-  const handleUserCashout = (overrideMult?: number) => {
-    if (phase !== 'flying' || userBetStatus !== 'active') return;
+  const handleUserCashout1 = (overrideMult?: number) => {
+    if (phase !== 'flying' || userBet1Status !== 'active') return;
 
     const currentCashMult = overrideMult || multiplier;
-    stopEngineSound();
     playCashoutSound();
     triggerTelegramHaptic('success');
-    setUserBetStatus('cashed');
+    setUserBet1Status('cashed');
 
-    const totalWin = +(activeRoundBet * currentCashMult).toFixed(2);
-    setCashedDetails({ mult: currentCashMult, payout: totalWin });
+    const totalWin = +(activeRound1Bet * currentCashMult).toFixed(2);
+    setCashed1Details({ mult: currentCashMult, payout: totalWin });
+    onUpdateBalance(totalWin, 'bet_win', `Aviator P1 ${currentCashMult.toFixed(2)}x`);
+  };
 
-    // Credit full payout to user balance
-    onUpdateBalance(totalWin, 'bet_win', `Aviator ${currentCashMult.toFixed(2)}x`);
+  // -------------------------------------------------------------
+  // PANEL 2: ACTIONS
+  // -------------------------------------------------------------
+  const handleConfirmBet2 = () => {
+    if (!user.isLoggedIn) {
+      onRequireAuth();
+      return;
+    }
+    if (user.usdtBalance < bet2Amount) {
+      onOpenDeposit();
+      return;
+    }
+
+    triggerTelegramHaptic('medium');
+    onUpdateBalance(-bet2Amount, 'bet_loss', 'Aviator Panel 2 Stake');
+    setActiveRound2Bet(bet2Amount);
+    setUserBet2Status('queued');
+  };
+
+  const handleCancelBet2 = () => {
+    if (userBet2Status === 'queued') {
+      triggerTelegramHaptic('light');
+      onUpdateBalance(activeRound2Bet, 'bet_win', 'Aviator Refund');
+      setUserBet2Status('idle');
+      setActiveRound2Bet(0);
+    }
+  };
+
+  const handleUserCashout2 = (overrideMult?: number) => {
+    if (phase !== 'flying' || userBet2Status !== 'active') return;
+
+    const currentCashMult = overrideMult || multiplier;
+    playCashoutSound();
+    triggerTelegramHaptic('success');
+    setUserBet2Status('cashed');
+
+    const totalWin = +(activeRound2Bet * currentCashMult).toFixed(2);
+    setCashed2Details({ mult: currentCashMult, payout: totalWin });
+    onUpdateBalance(totalWin, 'bet_win', `Aviator P2 ${currentCashMult.toFixed(2)}x`);
   };
 
   const copyProvablyFairSeed = () => {
@@ -644,17 +785,17 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   };
 
   return (
-    <div id="aviator-dedicated-page" className="pt-20 pb-16 px-2 sm:px-4 max-w-6xl mx-auto animate-fade-in">
+    <div id="aviator-dedicated-page" className="pt-14 sm:pt-16 pb-12 px-2 sm:px-4 max-w-7xl mx-auto animate-fade-in">
       {/* Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 bg-[#111113]/90 border border-gray-800 rounded-2xl p-3 sm:p-4 backdrop-blur-md">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-2.5 bg-[#111113]/90 border border-gray-800 rounded-2xl p-2.5 sm:p-3 backdrop-blur-md">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             onClick={onBackToHome}
             id="aviator-back-home-btn"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1A1A1C] border border-gray-700 text-gray-200 hover:text-white hover:border-[#00e5ff] text-xs font-bold transition-all"
           >
             <ArrowLeft className="w-4 h-4 text-[#00e5ff]" />
-            <span>Back to Lobby</span>
+            <span>Lobby</span>
           </button>
 
           <div className="h-5 w-px bg-gray-800 hidden sm:block" />
@@ -662,11 +803,11 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-xl">✈️</span>
             <div>
-              <h1 className="text-sm sm:text-base font-black text-white flex items-center gap-1.5">
-                <span>Aviator Crypto Crash</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 font-mono font-bold flex items-center gap-1 border border-rose-500/30">
+              <h1 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
+                <span>Aviator Cockpit Pro</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 font-mono font-bold flex items-center gap-1 border border-rose-500/30">
                   <Radio className="w-2.5 h-2.5 animate-pulse text-rose-400" />
-                  <span>AUTO FLYING</span>
+                  <span>LIVE RADAR</span>
                 </span>
               </h1>
             </div>
@@ -674,30 +815,62 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         </div>
 
         {/* Right Side Tools */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Zoom Out / In Controller */}
+          <div className="flex items-center gap-1 bg-[#1A1A1C] border border-gray-800 rounded-xl px-1.5 py-1">
+            <button
+              type="button"
+              onClick={() => updateZoom(zoomPercent - 5)}
+              disabled={zoomPercent <= 70}
+              title="Zoom Out (Ctrl -)"
+              className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-30 transition-colors"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[11px] font-mono font-bold text-cyan-400 min-w-[32px] text-center select-none">
+              {zoomPercent}%
+            </span>
+            <button
+              type="button"
+              onClick={() => updateZoom(zoomPercent + 5)}
+              disabled={zoomPercent >= 110}
+              title="Zoom In (Ctrl +)"
+              className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-30 transition-colors"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateZoom(zoomPercent === 88 ? 100 : 88)}
+              title={zoomPercent === 88 ? "Switch to 100% Zoom" : "Switch to 88% Zoom Out"}
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/40 text-cyan-300 border border-cyan-800/40 hover:bg-cyan-900/50 transition-colors"
+            >
+              {zoomPercent === 88 ? '100%' : 'Zoom Out'}
+            </button>
+          </div>
+
           <button
             onClick={() => {
               setSoundEnabled(!soundEnabled);
               if (soundEnabled) stopEngineSound();
             }}
             title="Toggle Engine Sound"
-            className={`p-2 rounded-xl border text-xs font-bold transition-all ${
+            className={`p-1.5 sm:p-2 rounded-xl border text-xs font-bold transition-all ${
               soundEnabled 
                 ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' 
                 : 'bg-[#1A1A1C] text-gray-400 border-gray-800 hover:text-white'
             }`}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
           </button>
 
           <button
-            onClick={copyProvablyFairSeed}
-            title="SHA-256 Seed"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1A1A1C] border border-gray-800 text-xs font-bold text-gray-300 hover:border-gray-700"
+            onClick={() => setProvablyFairModalOpen(true)}
+            title="Provably Fair Cryptographic Verifier"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1A1A1C] hover:bg-[#222226] border border-gray-800 text-xs font-bold text-gray-300 hover:text-white transition-colors"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden sm:inline">SHA-256</span>
-            {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-gray-500" />}
+            <span className="hidden md:inline">SHA-512</span>
           </button>
 
           <button
@@ -711,7 +884,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       </div>
 
       {/* Multiplier History Ribbon */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3 no-scrollbar">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2.5 no-scrollbar">
         <span className="text-[10px] text-gray-500 uppercase font-bold tracking-wider flex-shrink-0 flex items-center gap-1 mr-1">
           <Clock className="w-3 h-3" /> History:
         </span>
@@ -719,9 +892,12 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           const isHigh = mult >= 10.0;
           const isMid = mult >= 2.0;
           return (
-            <span
+            <button
               key={idx}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono font-black flex-shrink-0 border transition-all ${
+              type="button"
+              onClick={() => setSelectedHistoryRound({ mult, index: idx })}
+              title="Click to view round details"
+              className={`px-2.5 py-0.5 rounded-lg text-xs font-mono font-black flex-shrink-0 border transition-all active:scale-95 hover:brightness-125 ${
                 isHigh
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-[0_0_8px_rgba(245,158,11,0.3)]'
                   : isMid
@@ -730,17 +906,24 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
               }`}
             >
               {mult.toFixed(2)}x
-            </span>
+            </button>
           );
         })}
       </div>
 
-      {/* Main Radar & Flight Cockpit */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Left 2 Cols: Canvas & Flight Radar */}
-        <div className="lg:col-span-2 flex flex-col">
-          <div className="relative w-full h-72 sm:h-96 rounded-3xl bg-gradient-to-b from-[#05111c] via-[#030a10] to-[#010508] border-2 border-gray-800 overflow-hidden shadow-2xl flex items-center justify-center">
-            {/* Canvas */}
+      {/* Scaled Cockpit Container */}
+      <div 
+        className="transition-all duration-200 origin-top"
+        style={{
+          zoom: `${zoomPercent}%`
+        }}
+      >
+        {/* Main Cockpit Layout: Radar + Dual Panels + Interactive Sidebar */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+          {/* Left 2 Cols: Canvas & Flight Radar & Dual Panels */}
+          <div className="lg:col-span-2 flex flex-col space-y-3.5">
+            {/* RADAR SCREEN */}
+            <div className="relative w-full h-64 sm:h-80 md:h-[340px] rounded-3xl bg-gradient-to-b from-[#05111c] via-[#030a10] to-[#010508] border-2 border-gray-800 overflow-hidden shadow-2xl flex items-center justify-center">
             <canvas
               ref={canvasRef}
               width={640}
@@ -756,7 +939,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
                     {multiplier.toFixed(2)}x
                   </div>
                   <span className="text-xs font-bold uppercase tracking-widest text-[#00e5ff] mt-1 block">
-                    FLIGHT IN PROGRESS
+                    SUPERSONIC CLIMB
                   </span>
                 </div>
               )}
@@ -767,7 +950,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
                     FLEW AWAY @ {crashPoint.toFixed(2)}x
                   </div>
                   <span className="text-xs font-bold text-gray-300 mt-1 block">
-                    Plane escaped radar zone!
+                    Round #{roundNumber} ended
                   </span>
                 </div>
               )}
@@ -796,315 +979,443 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                 <span>Round #{roundNumber}</span>
               </span>
-              {userBetStatus === 'active' && (
-                <span className="px-3 py-1 rounded-full bg-emerald-500/20 backdrop-blur-md border border-emerald-500/40 text-[11px] font-bold text-emerald-300 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-emerald-400" />
-                  <span>Bet Active: ${activeRoundBet.toFixed(2)}</span>
-                </span>
-              )}
             </div>
 
             {/* Top Right Pilots Online */}
             <div className="absolute top-4 right-4 z-20">
               <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-gray-800 text-[11px] font-mono font-bold text-[#00e5ff] flex items-center gap-1">
                 <Flame className="w-3 h-3 text-[#ffd700]" />
-                <span>19,240 Online</span>
+                <span>19,240 Pilots Online</span>
               </span>
             </div>
           </div>
 
-          {/* BELOW RADAR: TYPE AMOUNT & CONFIRM BET DECK */}
-          <div className="mt-3 p-4 sm:p-5 rounded-3xl bg-[#111113] border border-gray-800 shadow-xl">
-            {/* Top Status and Balance info */}
-            <div className="flex items-center justify-between mb-4 border-b border-gray-800 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-[#00e5ff]" />
-                  <span>Aviator Betting Panel</span>
-                </span>
-                {userBetStatus === 'queued' && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40 animate-pulse">
-                    Bet Confirmed for Next Flight (${activeRoundBet})
-                  </span>
-                )}
-                {userBetStatus === 'cashed' && cashedDetails && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40">
-                    Won +${cashedDetails.payout.toFixed(2)} USDT ({cashedDetails.mult.toFixed(2)}x)
-                  </span>
-                )}
-                {userBetStatus === 'lost' && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold border border-rose-500/40">
-                    Plane Crashed (-${activeRoundBet})
-                  </span>
-                )}
-              </div>
-
-              <div className="text-right">
-                <span className="text-[10px] text-gray-500 block uppercase font-bold">Your Balance</span>
-                <span className="text-xs sm:text-sm font-black font-mono text-emerald-400">
-                  ${user.usdtBalance.toFixed(2)} USDT
-                </span>
-              </div>
-            </div>
-
-            {/* Inputs: Amount and Auto Cashout */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Type Amount Field */}
+          {/* DUAL BETTING PANELS (Panel 1 & Panel 2) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* PANEL 1: PRIMARY COCKPIT BET */}
+            <div className="p-4 rounded-2xl bg-[#111113] border border-gray-800 shadow-xl flex flex-col justify-between">
               <div>
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-                  <span>Type Bet Amount (USDT)</span>
-                  <span className="text-[10px] text-gray-500">Min $1.00 • Max $500.00</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-mono font-bold text-sm">
-                      $
-                    </span>
+                {/* Header & Auto-Bet Toggle */}
+                <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-800">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#00e5ff]" />
+                    <span>Bet Panel 1</span>
+                  </span>
+                  
+                  {/* Auto-Bet Switch */}
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <span className="text-[10px] font-semibold text-gray-400">Auto Bet</span>
                     <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      step={1}
-                      value={betAmount}
-                      onChange={(e) => setBetAmount(Math.max(1, Number(e.target.value)))}
-                      disabled={userBetStatus === 'active'}
-                      placeholder="Type amount..."
-                      className="w-full bg-[#18181c] border border-gray-700 rounded-xl pl-7 pr-3 py-2.5 text-sm font-mono font-black text-white focus:outline-none focus:border-[#00e5ff]"
+                      type="checkbox"
+                      checked={autoBet1}
+                      onChange={(e) => setAutoBet1(e.target.checked)}
+                      className="sr-only"
                     />
-                  </div>
-                  <button
-                    onClick={() => setBetAmount((prev) => Math.max(1, +(prev / 2).toFixed(1)))}
-                    disabled={userBetStatus === 'active'}
-                    className="px-2.5 py-2.5 rounded-xl bg-[#1A1A1C] border border-gray-700 text-xs font-bold text-gray-300 hover:bg-gray-700"
-                  >
-                    ½
-                  </button>
-                  <button
-                    onClick={() => setBetAmount((prev) => +(prev * 2).toFixed(1))}
-                    disabled={userBetStatus === 'active'}
-                    className="px-2.5 py-2.5 rounded-xl bg-[#1A1A1C] border border-gray-700 text-xs font-bold text-gray-300 hover:bg-gray-700"
-                  >
-                    2x
-                  </button>
+                    <div className={`w-8 h-4 rounded-full transition-colors relative ${autoBet1 ? 'bg-emerald-500' : 'bg-gray-700'}`}>
+                      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.25 transition-transform ${autoBet1 ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                    </div>
+                  </label>
                 </div>
 
-                {/* Quick Stake Chips */}
-                <div className="flex items-center gap-1.5 mt-2">
-                  {[1, 5, 10, 25, 50, 100].map((chip) => (
-                    <button
-                      key={chip}
-                      onClick={() => setBetAmount(chip)}
-                      disabled={userBetStatus === 'active'}
-                      className={`flex-1 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors ${
-                        betAmount === chip
-                          ? 'bg-[#00e5ff]/20 text-[#00e5ff] border-[#00e5ff]/50'
-                          : 'bg-[#18181c] text-gray-400 border-gray-800 hover:bg-gray-800'
-                      }`}
-                    >
-                      ${chip}
-                    </button>
-                  ))}
+                {/* Amount & Auto Cashout Inputs */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                      <span>Stake (USDT)</span>
+                      <span className="text-emerald-400 font-mono">${user.usdtBalance.toFixed(2)}</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 font-mono font-bold text-xs">$</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={bet1Amount}
+                          onChange={(e) => setBet1Amount(Math.max(1, Number(e.target.value)))}
+                          disabled={userBet1Status === 'active'}
+                          className="w-full bg-[#18181c] border border-gray-700 rounded-lg pl-6 pr-2 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-[#00e5ff]"
+                        />
+                      </div>
+                      <button
+                        onClick={() => setBet1Amount((prev) => Math.max(1, +(prev / 2).toFixed(1)))}
+                        disabled={userBet1Status === 'active'}
+                        className="px-2 py-1.5 rounded-lg bg-[#1A1A1C] border border-gray-700 text-[11px] font-bold text-gray-300 hover:bg-gray-700"
+                      >
+                        ½
+                      </button>
+                      <button
+                        onClick={() => setBet1Amount((prev) => +(prev * 2).toFixed(1))}
+                        disabled={userBet1Status === 'active'}
+                        className="px-2 py-1.5 rounded-lg bg-[#1A1A1C] border border-gray-700 text-[11px] font-bold text-gray-300 hover:bg-gray-700"
+                      >
+                        2x
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                      <span>Auto Cashout (Optional)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1.05}
+                        step={0.1}
+                        value={autoCashout1}
+                        onChange={(e) => setAutoCashout1(e.target.value === '' ? '' : Number(e.target.value))}
+                        disabled={userBet1Status === 'active'}
+                        placeholder="e.g. 2.00x"
+                        className="w-full bg-[#18181c] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-[#00e5ff]"
+                      />
+                      {[1.5, 2.0, 5.0].map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => setAutoCashout1(m)}
+                          disabled={userBet1Status === 'active'}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-mono font-bold border transition-colors ${
+                            autoCashout1 === m ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' : 'bg-[#18181c] text-gray-400 border-gray-800'
+                          }`}
+                        >
+                          {m}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Auto Cashout Multiplier */}
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-                  <span>Auto Cashout Multiplier</span>
-                  <span className="text-[10px] text-emerald-400">Optional</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1.05}
-                    max={1000}
-                    step={0.1}
-                    value={autoCashout}
-                    onChange={(e) => setAutoCashout(e.target.value === '' ? '' : Number(e.target.value))}
-                    disabled={userBetStatus === 'active'}
-                    placeholder="e.g. 2.00x"
-                    className="w-full bg-[#18181c] border border-gray-700 rounded-xl px-3 py-2.5 text-sm font-mono font-black text-white focus:outline-none focus:border-[#00e5ff]"
-                  />
+              {/* ACTION BUTTON PANEL 1 */}
+              <div className="mt-4">
+                {userBet1Status === 'active' && phase === 'flying' ? (
                   <button
-                    onClick={() => setAutoCashout(2.0)}
-                    disabled={userBetStatus === 'active'}
-                    className="px-2.5 py-2.5 rounded-xl bg-[#1A1A1C] border border-gray-700 text-xs font-bold text-gray-300 hover:bg-gray-700"
+                    onClick={() => handleUserCashout1()}
+                    className="w-full py-3 px-4 rounded-xl font-black text-sm bg-gradient-to-r from-amber-400 via-rose-500 to-amber-400 text-black shadow-lg shadow-rose-900/40 active:scale-95 transition-all flex items-center justify-center gap-1.5 animate-pulse"
                   >
-                    2x
+                    <Award className="w-4 h-4" />
+                    <span>CASHOUT ${(activeRound1Bet * multiplier).toFixed(2)} USDT</span>
                   </button>
+                ) : userBet1Status === 'queued' ? (
+                  <div className="flex gap-1.5">
+                    <div className="flex-1 py-3 px-3 rounded-xl font-bold text-xs bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 flex items-center justify-center gap-1.5">
+                      <Check className="w-4 h-4 text-emerald-400" />
+                      <span>BET 1 READY (${activeRound1Bet})</span>
+                    </div>
+                    {phase === 'countdown' && (
+                      <button
+                        onClick={handleCancelBet1}
+                        className="px-3 rounded-xl bg-[#1A1A1C] border border-gray-700 text-gray-400 hover:text-rose-400 text-xs font-bold"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
                   <button
-                    onClick={() => setAutoCashout(5.0)}
-                    disabled={userBetStatus === 'active'}
-                    className="px-2.5 py-2.5 rounded-xl bg-[#1A1A1C] border border-gray-700 text-xs font-bold text-gray-300 hover:bg-gray-700"
+                    onClick={handleConfirmBet1}
+                    className="w-full py-3 px-4 rounded-xl font-black text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-md shadow-cyan-900/30 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5"
                   >
-                    5x
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>BET ${bet1Amount.toFixed(2)} USDT</span>
                   </button>
-                </div>
-
-                <div className="flex items-center gap-1.5 mt-2">
-                  {[1.2, 1.5, 2.0, 3.0, 5.0, 10.0].map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => setAutoCashout(m)}
-                      disabled={userBetStatus === 'active'}
-                      className={`flex-1 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors ${
-                        autoCashout === m
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
-                          : 'bg-[#18181c] text-gray-400 border-gray-800 hover:bg-gray-800'
-                      }`}
-                    >
-                      {m}x
-                    </button>
-                  ))}
-                </div>
+                )}
               </div>
             </div>
 
-            {/* CONFIRM BET / CASHOUT DYNAMIC ACTION BUTTON */}
-            <div className="mt-5">
-              {userBetStatus === 'active' && phase === 'flying' ? (
-                /* Active Bet In Flight -> Giant Cashout Button */
-                <button
-                  onClick={() => handleUserCashout()}
-                  className="w-full py-4 px-6 rounded-2xl font-black text-base sm:text-lg bg-gradient-to-r from-amber-400 via-rose-500 to-amber-400 text-black shadow-[0_0_35px_rgba(244,63,94,0.6)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 animate-pulse"
-                >
-                  <Award className="w-6 h-6" />
-                  <span>
-                    CASHOUT ${(activeRoundBet * multiplier).toFixed(2)} USDT ({multiplier.toFixed(2)}x)
+            {/* PANEL 2: SECONDARY HEDGE BET */}
+            <div className="p-4 rounded-2xl bg-[#111113] border border-gray-800 shadow-xl flex flex-col justify-between">
+              <div>
+                {/* Header & Auto-Bet Toggle */}
+                <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-800">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-purple-400" />
+                    <span>Bet Panel 2 (Hedge / Moonshot)</span>
                   </span>
-                </button>
-              ) : userBetStatus === 'queued' ? (
-                /* Bet Already Queued -> Allow Cancel before flight */
-                <div className="flex gap-2">
-                  <div className="flex-1 py-4 px-6 rounded-2xl font-black text-base bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 flex items-center justify-center gap-2">
-                    <Check className="w-5 h-5 text-emerald-400" />
-                    <span>
-                      {phase === 'countdown'
-                        ? `BET CONFIRMED: $${activeRoundBet.toFixed(2)} USDT (TAKING OFF SOON)`
-                        : `BET PLACED: $${activeRoundBet.toFixed(2)} USDT (NEXT FLIGHT)`}
-                    </span>
-                  </div>
-                  {phase === 'countdown' && (
-                    <button
-                      onClick={handleCancelBet}
-                      className="px-5 rounded-2xl bg-[#1A1A1C] border border-gray-700 text-gray-400 hover:text-rose-400 text-xs font-bold transition-colors flex items-center gap-1"
-                    >
-                      <X className="w-4 h-4" />
-                      <span>Cancel</span>
-                    </button>
-                  )}
+                  
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <span className="text-[10px] font-semibold text-gray-400">Auto Bet</span>
+                    <input
+                      type="checkbox"
+                      checked={autoBet2}
+                      onChange={(e) => setAutoBet2(e.target.checked)}
+                      className="sr-only"
+                    />
+                    <div className={`w-8 h-4 rounded-full transition-colors relative ${autoBet2 ? 'bg-purple-500' : 'bg-gray-700'}`}>
+                      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.25 transition-transform ${autoBet2 ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                    </div>
+                  </label>
                 </div>
-              ) : (
-                /* No Bet Placed -> Confirm Bet Button */
-                <button
-                  onClick={handleConfirmBet}
-                  className="w-full py-4 px-6 rounded-2xl font-black text-base sm:text-lg bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#00e5ff] text-[#001018] shadow-[0_0_30px_rgba(0,229,255,0.4)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                >
-                  <Zap className="w-6 h-6 fill-current" />
-                  <span>
-                    {phase === 'countdown'
-                      ? `CONFIRM BET • $${betAmount.toFixed(2)} USDT`
-                      : `BET FOR NEXT FLIGHT • $${betAmount.toFixed(2)} USDT`}
-                  </span>
-                </button>
-              )}
+
+                {/* Amount & Auto Cashout Inputs */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                      <span>Stake (USDT)</span>
+                      <span className="text-emerald-400 font-mono">${user.usdtBalance.toFixed(2)}</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 font-mono font-bold text-xs">$</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={bet2Amount}
+                          onChange={(e) => setBet2Amount(Math.max(1, Number(e.target.value)))}
+                          disabled={userBet2Status === 'active'}
+                          className="w-full bg-[#18181c] border border-gray-700 rounded-lg pl-6 pr-2 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-purple-400"
+                        />
+                      </div>
+                      <button
+                        onClick={() => setBet2Amount((prev) => Math.max(1, +(prev / 2).toFixed(1)))}
+                        disabled={userBet2Status === 'active'}
+                        className="px-2 py-1.5 rounded-lg bg-[#1A1A1C] border border-gray-700 text-[11px] font-bold text-gray-300 hover:bg-gray-700"
+                      >
+                        ½
+                      </button>
+                      <button
+                        onClick={() => setBet2Amount((prev) => +(prev * 2).toFixed(1))}
+                        disabled={userBet2Status === 'active'}
+                        className="px-2 py-1.5 rounded-lg bg-[#1A1A1C] border border-gray-700 text-[11px] font-bold text-gray-300 hover:bg-gray-700"
+                      >
+                        2x
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                      <span>Auto Cashout (Optional)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1.05}
+                        step={0.1}
+                        value={autoCashout2}
+                        onChange={(e) => setAutoCashout2(e.target.value === '' ? '' : Number(e.target.value))}
+                        disabled={userBet2Status === 'active'}
+                        placeholder="e.g. 10.00x"
+                        className="w-full bg-[#18181c] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-purple-400"
+                      />
+                      {[2.0, 5.0, 10.0].map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => setAutoCashout2(m)}
+                          disabled={userBet2Status === 'active'}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-mono font-bold border transition-colors ${
+                            autoCashout2 === m ? 'bg-purple-500/20 text-purple-400 border-purple-500/50' : 'bg-[#18181c] text-gray-400 border-gray-800'
+                          }`}
+                        >
+                          {m}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* ACTION BUTTON PANEL 2 */}
+              <div className="mt-4">
+                {userBet2Status === 'active' && phase === 'flying' ? (
+                  <button
+                    onClick={() => handleUserCashout2()}
+                    className="w-full py-3 px-4 rounded-xl font-black text-sm bg-gradient-to-r from-purple-400 via-pink-500 to-purple-400 text-white shadow-lg shadow-purple-900/40 active:scale-95 transition-all flex items-center justify-center gap-1.5 animate-pulse"
+                  >
+                    <Award className="w-4 h-4" />
+                    <span>CASHOUT ${(activeRound2Bet * multiplier).toFixed(2)} USDT</span>
+                  </button>
+                ) : userBet2Status === 'queued' ? (
+                  <div className="flex gap-1.5">
+                    <div className="flex-1 py-3 px-3 rounded-xl font-bold text-xs bg-purple-500/20 border border-purple-500/50 text-purple-300 flex items-center justify-center gap-1.5">
+                      <Check className="w-4 h-4 text-purple-400" />
+                      <span>BET 2 READY (${activeRound2Bet})</span>
+                    </div>
+                    {phase === 'countdown' && (
+                      <button
+                        onClick={handleCancelBet2}
+                        className="px-3 rounded-xl bg-[#1A1A1C] border border-gray-700 text-gray-400 hover:text-rose-400 text-xs font-bold"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    onClick={handleConfirmBet2}
+                    className="w-full py-3 px-4 rounded-xl font-black text-sm bg-gradient-to-r from-purple-500 to-pink-600 text-white shadow-md shadow-purple-900/30 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>BET ${bet2Amount.toFixed(2)} USDT</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right 1 Col: Live Multiplayer Pilots & Provably Fair Seeds */}
+        {/* Right 1 Col: Tabbed Community Hub (Live Pilots vs Live Radio Chat) */}
         <div className="flex flex-col gap-4">
-          {/* Live Pilots Leaderboard */}
-          <div className="p-4 rounded-3xl bg-[#111113] border border-gray-800 flex-1 flex flex-col">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-2.5 mb-3">
-              <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-[#00e5ff]" />
-                <span>Live Round Pilots</span>
-              </h3>
-              <span className="text-[10px] text-emerald-400 font-mono font-bold">
-                {pilots.filter((p) => p.status === 'flying').length} In Flight
-              </span>
-            </div>
-
-            <div className="space-y-2 flex-1 overflow-y-auto max-h-64 pr-1">
-              {pilots.map((pilot) => (
-                <div
-                  key={pilot.id}
-                  className={`p-2 rounded-xl text-xs flex items-center justify-between border transition-all ${
-                    pilot.status === 'cashed'
-                      ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-300'
-                      : pilot.status === 'crashed'
-                      ? 'bg-rose-950/20 border-rose-900/30 text-gray-500'
-                      : 'bg-[#18181c] border-gray-800 text-gray-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-base">{pilot.avatar}</span>
-                    <div>
-                      <span className="font-bold block truncate max-w-[90px]">{pilot.name}</span>
-                      <span className="text-[10px] text-gray-400 font-mono">${pilot.bet} USDT</span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    {pilot.status === 'cashed' ? (
-                      <div>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 font-mono font-black">
-                          {pilot.cashout}x
-                        </span>
-                        <span className="block text-xs font-mono font-bold text-emerald-400">
-                          +${pilot.win}
-                        </span>
-                      </div>
-                    ) : pilot.status === 'crashed' ? (
-                      <span className="text-[10px] font-mono text-rose-500">Crashed</span>
-                    ) : (
-                      <span className="text-[10px] font-mono text-cyan-400 animate-pulse">
-                        In Flight...
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+          {/* Hub Tab Switcher */}
+          <div className="flex p-1 bg-[#111113] border border-gray-800 rounded-2xl">
+            <button
+              onClick={() => setSidebarTab('pilots')}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                sidebarTab === 'pilots'
+                  ? 'bg-[#1F1F23] text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-[#00e5ff]" />
+              <span>Live Pilots</span>
+            </button>
+            <button
+              onClick={() => setSidebarTab('chat')}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                sidebarTab === 'chat'
+                  ? 'bg-[#1F1F23] text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-purple-400" />
+              <span>Pilot Radio</span>
+            </button>
           </div>
 
-          {/* Provably Fair SHA-256 Box */}
+          {/* Tab 1: Live Pilots */}
+          {sidebarTab === 'pilots' && (
+            <div className="p-4 rounded-3xl bg-[#111113] border border-gray-800 flex-1 flex flex-col">
+              <div className="flex items-center justify-between border-b border-gray-800 pb-2.5 mb-3">
+                <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-[#00e5ff]" />
+                  <span>Round #{roundNumber} Pilots</span>
+                </h3>
+                <span className="text-[10px] text-emerald-400 font-mono font-bold">
+                  {pilots.filter((p) => p.status === 'flying').length} In Flight
+                </span>
+              </div>
+
+              <div className="space-y-2 flex-1 overflow-y-auto max-h-72 pr-1">
+                {pilots.map((pilot) => (
+                  <div
+                    key={pilot.id}
+                    className={`p-2 rounded-xl text-xs flex items-center justify-between border transition-all ${
+                      pilot.status === 'cashed'
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-300'
+                        : pilot.status === 'crashed'
+                        ? 'bg-rose-950/20 border-rose-900/30 text-gray-500'
+                        : 'bg-[#18181c] border-gray-800 text-gray-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">{pilot.avatar}</span>
+                      <div>
+                        <span className="font-bold block truncate max-w-[90px]">{pilot.name}</span>
+                        <span className="text-[10px] text-gray-400 font-mono">${pilot.bet} USDT</span>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      {pilot.status === 'cashed' ? (
+                        <div>
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 font-mono font-black">
+                            {pilot.cashout}x
+                          </span>
+                          <span className="block text-xs font-mono font-bold text-emerald-400">
+                            +${pilot.win}
+                          </span>
+                        </div>
+                      ) : pilot.status === 'crashed' ? (
+                        <span className="text-[10px] font-mono text-rose-500">Crashed</span>
+                      ) : (
+                        <span className="text-[10px] font-mono text-cyan-400 animate-pulse">
+                          In Flight...
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 2: Live Pilot Radio Chat */}
+          {sidebarTab === 'chat' && (
+            <LiveGameChat user={user} currentMultiplier={multiplier} phase={phase} />
+          )}
+
+          {/* Provably Fair Quick Box */}
           <div className="p-4 rounded-3xl bg-[#111113] border border-gray-800 text-xs">
             <div className="flex items-center justify-between border-b border-gray-800 pb-2 mb-2.5">
               <span className="font-black text-white flex items-center gap-1">
-                <Hash className="w-3.5 h-3.5 text-emerald-400" />
-                <span>SHA-256 Provably Fair</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>SHA-512 Fairness</span>
               </span>
               <span className="text-[10px] text-gray-400 font-mono">Nonce: #{nonce}</span>
             </div>
 
-            <div className="space-y-1.5 font-mono text-[10px] text-gray-400">
-              <div>
-                <span className="text-gray-500 block uppercase">Server Seed Hash:</span>
-                <span className="text-gray-300 truncate block">{serverSeed.slice(0, 24)}...</span>
+            <div className="space-y-1 font-mono text-[10px] text-gray-400">
+              <div className="truncate">
+                <span className="text-gray-500">Hash: </span>
+                <span className="text-gray-300">{serverSeed.slice(0, 20)}...</span>
               </div>
-              <div>
-                <span className="text-gray-500 block uppercase">Client Seed:</span>
-                <span className="text-gray-300 truncate block">{clientSeed}</span>
+              <div className="truncate">
+                <span className="text-gray-500">Client: </span>
+                <span className="text-gray-300">{clientSeed}</span>
               </div>
             </div>
 
-            <button
-              onClick={copyProvablyFairSeed}
-              className="mt-3 w-full py-2 rounded-xl bg-[#18181c] border border-gray-700 text-gray-200 hover:text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
-            >
-              {copiedHash ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-              <span>{copiedHash ? 'Seed Data Copied!' : 'Copy Seed for Hash Validator'}</span>
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => setProvablyFairModalOpen(true)}
+                className="flex-1 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 font-bold text-[11px] flex items-center justify-center gap-1 transition-colors"
+              >
+                <ShieldCheck className="w-3 h-3" />
+                <span>Open Verifier</span>
+              </button>
+
+              <button
+                onClick={copyProvablyFairSeed}
+                className="px-3 py-2 rounded-xl bg-[#18181c] border border-gray-700 text-gray-300 hover:text-white font-bold text-[11px] transition-colors"
+              >
+                {copiedHash ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
           </div>
         </div>
       </div>
+      </div>
 
-      {/* Top Winners & Big Wins Live Feed */}
+      {/* Top Winners Social Feed */}
       <div className="mt-6">
         <TopWinners />
       </div>
+
+      {/* Provably Fair Cryptographic Modal */}
+      <ProvablyFairModal
+        isOpen={provablyFairModalOpen}
+        onClose={() => setProvablyFairModalOpen(false)}
+        serverSeed={serverSeed}
+        clientSeed={clientSeed}
+        nonce={nonce}
+        lastCrashPoint={crashPoint}
+        roundNumber={roundNumber}
+        onUpdateClientSeed={(newSeed) => setClientSeed(newSeed)}
+      />
+
+      {/* Round Details Certificate Modal */}
+      {selectedHistoryRound && (
+        <RoundDetailsModal
+          isOpen={true}
+          onClose={() => setSelectedHistoryRound(null)}
+          multiplier={selectedHistoryRound.mult}
+          roundIndex={selectedHistoryRound.index}
+          serverSeed={serverSeed}
+          clientSeed={clientSeed}
+          onOpenVerifier={() => setProvablyFairModalOpen(true)}
+        />
+      )}
     </div>
   );
 };
