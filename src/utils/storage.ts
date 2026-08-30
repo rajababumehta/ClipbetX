@@ -6,15 +6,55 @@ const TRANSACTIONS_KEY = 'clipbetx_transactions_v2';
 
 const DEFAULT_TRC20_ADDRESS = 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H';
 
+const SEED_ACCOUNTS: RegisteredAccount[] = [
+  {
+    id: 'user_seed_demo_1',
+    identifier: 'demo@clipbet.vip',
+    username: 'demo_player',
+    password: 'password123',
+    name: 'Demo VIP Player',
+    usdtBalance: 250.0,
+    vipLevel: 'Gold',
+    vipProgress: 60,
+    trc20Address: DEFAULT_TRC20_ADDRESS,
+    bonusClaimed: true,
+    kycStatus: 'Verified (Global Tier 1)',
+    countryCode: 'INT',
+    countryName: 'International (Curacao #8048)',
+    isAllowedJurisdiction: true,
+    createdAt: new Date().toISOString(),
+    transactions: [
+      {
+        id: 'tx_seed_1',
+        type: 'deposit',
+        amount: 200.0,
+        currency: 'USDT',
+        network: 'TRC20',
+        status: 'completed',
+        timestamp: '10:15 AM',
+        txHash: '0x4f82...91ab',
+      },
+    ],
+  },
+];
+
 // Get all registered users from storage
 export function getRegisteredAccounts(): RegisteredAccount[] {
   try {
     const raw = localStorage.getItem(USERS_DB_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw);
+    if (!raw) {
+      localStorage.setItem(USERS_DB_KEY, JSON.stringify(SEED_ACCOUNTS));
+      return SEED_ACCOUNTS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      localStorage.setItem(USERS_DB_KEY, JSON.stringify(SEED_ACCOUNTS));
+      return SEED_ACCOUNTS;
+    }
+    return parsed;
   } catch (err) {
     console.error('Failed to parse registered accounts:', err);
-    return [];
+    return SEED_ACCOUNTS;
   }
 }
 

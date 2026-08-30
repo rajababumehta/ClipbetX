@@ -98,6 +98,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const handleInstantDemoLogin = () => {
+    setErrorMsg('');
+    const demoEmail = 'demo@clipbet.vip';
+    const demoPass = 'password123';
+    const result = authenticateAccount(demoEmail, demoPass);
+    if (result.success && result.account) {
+      setSuccessNotice(`⚡ Logged in as ${result.account.name}! Loaded $${result.account.usdtBalance.toFixed(2)} USDT.`);
+      setTimeout(() => {
+        onSuccess(result.account!.identifier, result.account);
+        setSuccessNotice(null);
+        onClose();
+      }, 700);
+    }
+  };
+
+  const handleQuickCreateAndLogin = () => {
+    if (!identifier.trim()) {
+      setErrorMsg('Please enter an email or username.');
+      return;
+    }
+    const cleanPass = password.length >= 6 ? password : 'password123';
+    const result = registerAccount(identifier, cleanPass, username || identifier.split('@')[0]);
+    if (result.success && result.account) {
+      setSuccessNotice(`🎉 Account created & logged in! Welcome, ${result.account.name}!`);
+      setTimeout(() => {
+        onSuccess(result.account!.identifier, result.account);
+        setSuccessNotice(null);
+        setIdentifier('');
+        setPassword('');
+        onClose();
+      }, 700);
+    } else {
+      setErrorMsg(result.error || 'Failed to create account.');
+    }
+  };
+
   const registeredUsersCount = getRegisteredAccounts().length;
 
   return (
@@ -143,7 +179,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* Mode Tabs */}
-        <div className="flex gap-2 p-1 rounded-xl bg-[#161618] border border-gray-800 mb-4">
+        <div className="flex gap-2 p-1 rounded-xl bg-[#161618] border border-gray-800 mb-3">
           <button
             id="tabRegister"
             type="button"
@@ -176,24 +212,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
+        {/* 1-Click Quick Demo Sign In Button */}
+        {!successNotice && (
+          <button
+            type="button"
+            onClick={handleInstantDemoLogin}
+            className="w-full mb-3 py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-between transition-all group"
+          >
+            <span className="flex items-center gap-1.5">
+              <span>⚡</span>
+              <span>1-Click Instant Demo Login</span>
+            </span>
+            <span className="text-[10px] text-amber-400 font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+              <span>$250 USDT VIP</span>
+              <ArrowRight className="w-3 h-3" />
+            </span>
+          </button>
+        )}
+
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex flex-col gap-1.5">
+          <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-400" />
               <span className="font-semibold">{errorMsg}</span>
             </div>
             {errorMsg.includes('Account not found') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setErrorMsg('');
-                }}
-                className="mt-1 self-start px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1"
-              >
-                <span>Switch to Sign Up</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={handleQuickCreateAndLogin}
+                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] text-xs font-bold hover:brightness-110 flex items-center gap-1"
+                >
+                  <span>⚡ Create & Sign In Now</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMsg('');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1A1A1C] text-gray-300 hover:text-white border border-gray-700 text-xs font-semibold"
+                >
+                  Switch to Sign Up Tab
+                </button>
+              </div>
             )}
             {errorMsg.includes('already exists') && (
               <button
@@ -204,7 +267,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 }}
                 className="mt-1 self-start px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1"
               >
-                <span>Switch to Sign In</span>
+                <span>Switch to Sign In Tab</span>
                 <ArrowRight className="w-3 h-3" />
               </button>
             )}
