@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
-import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink } from 'lucide-react';
+import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink, Send } from 'lucide-react';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -63,17 +63,33 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="space-y-4">
             {/* User Info Card */}
             <div className="p-4 rounded-2xl bg-[#161618] border border-gray-800 flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-[#1A1A1C] border border-emerald-500/30 text-emerald-400 font-bold text-xl flex items-center justify-center shadow-md">
-                ₮
-              </div>
+              {user.telegramPhotoUrl ? (
+                <img
+                  src={user.telegramPhotoUrl}
+                  alt={user.name}
+                  className="w-12 h-12 rounded-xl object-cover border border-[#2AABEE]/40 shadow-md"
+                />
+              ) : (
+                <div className={`w-12 h-12 rounded-xl border ${user.isTelegramUser ? 'bg-[#2AABEE]/15 border-[#2AABEE]/40 text-[#2AABEE]' : 'bg-[#1A1A1C] border-emerald-500/30 text-emerald-400'} font-bold text-xl flex items-center justify-center shadow-md`}>
+                  {user.isTelegramUser ? <Send className="w-5 h-5 fill-current" /> : '₮'}
+                </div>
+              )}
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-bold text-gray-200 truncate">
-                  {user.name || 'Crypto VIP Player'}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-bold text-gray-200 truncate">
+                    {user.name || 'Crypto VIP Player'}
+                  </span>
+                  {user.isTelegramUser && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#2AABEE]/20 text-[#2AABEE] text-[9px] font-bold border border-[#2AABEE]/40 flex items-center gap-0.5">
+                      <Send className="w-2 h-2 fill-[#2AABEE]" />
+                      <span>TG Synced</span>
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-gray-400 truncate mt-0.5 font-mono">
-                  {user.emailOrPhone || 'user@clipbetx.io'}
+                  {user.telegramUsername ? `@${user.telegramUsername}` : user.emailOrPhone || 'user@clipbetx.io'}
                 </div>
-                <div className="flex items-center gap-1.5 mt-1">
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
                     <ShieldCheck className="w-3 h-3" />
                     <span>{user.kycStatus}</span>
@@ -81,6 +97,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#ffd700]/15 text-[#ffd700] font-bold border border-[#ffd700]/30">
                     VIP {user.vipLevel}
                   </span>
+                  {user.telegramId && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-mono border border-blue-500/20">
+                      ID: {user.telegramId}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

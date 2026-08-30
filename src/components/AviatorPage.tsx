@@ -20,6 +20,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { TopWinners } from './TopWinners';
+import { triggerTelegramHaptic } from '../utils/telegram';
 
 interface AviatorPageProps {
   user: UserProfile;
@@ -352,6 +353,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         if (next <= 0.05) {
           clearInterval(interval);
           playCountdownBeep(true);
+          triggerTelegramHaptic('heavy');
           // Launch next flight!
           const nextCrash = generateNewCrashPoint();
           setCrashPoint(nextCrash);
@@ -419,6 +421,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       if (curMult >= crashPoint) {
         stopEngineSound();
         playCrashSound();
+        triggerTelegramHaptic('error');
         setMultiplier(crashPoint);
         setPhase('crashed');
         setNonce((n) => n + 1);
@@ -594,6 +597,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     }
 
     // Deduct bet stake immediately from balance
+    triggerTelegramHaptic('medium');
     onUpdateBalance(-betAmount, 'bet_loss', 'Aviator Stake');
     setActiveRoundBet(betAmount);
 
@@ -608,6 +612,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   // User cancels bet during countdown
   const handleCancelBet = () => {
     if (userBetStatus === 'queued') {
+      triggerTelegramHaptic('light');
       // Refund bet amount
       onUpdateBalance(activeRoundBet, 'bet_win', 'Aviator Refund');
       setUserBetStatus('idle');
@@ -622,6 +627,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     const currentCashMult = overrideMult || multiplier;
     stopEngineSound();
     playCashoutSound();
+    triggerTelegramHaptic('success');
     setUserBetStatus('cashed');
 
     const totalWin = +(activeRoundBet * currentCashMult).toFixed(2);

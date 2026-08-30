@@ -22,6 +22,13 @@ import { ProfileModal } from './components/ProfileModal';
 import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
 import { getActiveSession, syncUserProfile, clearActiveSession } from './utils/storage';
+import {
+  initTelegramWebApp,
+  isTelegramMiniApp,
+  getTelegramUser,
+  autoLoginOrCreateTelegramAccount,
+  triggerTelegramHaptic,
+} from './utils/telegram';
 
 export default function App() {
   // Global User State initialized from Persistent Storage Session
@@ -43,6 +50,32 @@ export default function App() {
       isAllowedJurisdiction: true,
     };
   });
+
+  // Track if running inside Telegram environment
+  const [inTelegram, setInTelegram] = useState<boolean>(false);
+
+  // Auto-setup Telegram Mini App on load
+  useEffect(() => {
+    initTelegramWebApp();
+    const isTg = isTelegramMiniApp();
+    setInTelegram(isTg);
+
+    // If inside Telegram Mini App, automatically create or log into user's Telegram profile
+    if (isTg) {
+      const tgUser = getTelegramUser();
+      const authResult = autoLoginOrCreateTelegramAccount(tgUser);
+      if (authResult.success && authResult.profile) {
+        setUser(authResult.profile);
+        if (authResult.isNewAccount) {
+          showToast(`🚀 Telegram account created! Welcome ${authResult.profile.name} (+$100 USDT bonus ready)`);
+          triggerTelegramHaptic('success');
+        } else {
+          showToast(`⚡ Telegram Synced! Welcome back, ${authResult.profile.name}!`);
+          triggerTelegramHaptic('light');
+        }
+      }
+    }
+  }, []);
 
   // Modal States
   const [authModalOpen, setAuthModalOpen] = useState(false);

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { AuthMode, RegisteredAccount } from '../types';
-import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight } from 'lucide-react';
+import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight, Send } from 'lucide-react';
 import { authenticateAccount, registerAccount, getRegisteredAccounts } from '../utils/storage';
+import { getTelegramUser, isTelegramMiniApp, autoLoginOrCreateTelegramAccount, triggerTelegramHaptic } from '../utils/telegram';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -113,6 +114,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const handleTelegramAutoConnect = () => {
+    setErrorMsg('');
+    let tgUser = getTelegramUser();
+    
+    // If testing in browser outside Telegram client, generate simulated Telegram pilot for user convenience
+    if (!tgUser) {
+      const mockTgId = Math.floor(100000000 + Math.random() * 900000000);
+      tgUser = {
+        id: mockTgId,
+        first_name: 'Telegram Pilot',
+        username: `tg_pilot_${mockTgId.toString().slice(-4)}`,
+        is_premium: true,
+      };
+    }
+
+    const result = autoLoginOrCreateTelegramAccount(tgUser);
+    if (result.success && result.profile) {
+      triggerTelegramHaptic('success');
+      const registeredAcc = getRegisteredAccounts().find(a => a.identifier === result.profile?.emailOrPhone);
+      setSuccessNotice(
+        result.isNewAccount
+          ? `🚀 Telegram account auto-created! Welcome, ${result.profile.name}! (+$100 USDT bonus ready)`
+          : `⚡ Telegram verified! Welcome back, ${result.profile.name}!`
+      );
+      setTimeout(() => {
+        onSuccess(result.profile!.emailOrPhone!, registeredAcc);
+        setSuccessNotice(null);
+        onClose();
+      }, 700);
+    } else {
+      setErrorMsg('Telegram initialization failed. Please enter email or use 1-click login.');
+    }
+  };
+
   const handleQuickCreateAndLogin = () => {
     if (!identifier.trim()) {
       setErrorMsg('Please enter an email or username.');
@@ -212,22 +247,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* 1-Click Quick Demo Sign In Button */}
+        {/* Fast Login / Telegram Auto Connect Options */}
         {!successNotice && (
-          <button
-            type="button"
-            onClick={handleInstantDemoLogin}
-            className="w-full mb-3 py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-between transition-all group"
-          >
-            <span className="flex items-center gap-1.5">
-              <span>⚡</span>
-              <span>1-Click Instant Demo Login</span>
-            </span>
-            <span className="text-[10px] text-amber-400 font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-              <span>$250 USDT VIP</span>
-              <ArrowRight className="w-3 h-3" />
-            </span>
-          </button>
+          <div className="space-y-2 mb-3">
+            {/* Telegram Mini App Auto Connect */}
+            <button
+              type="button"
+              onClick={handleTelegramAutoConnect}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#2AABEE]/15 hover:bg-[#2AABEE]/25 border border-[#2AABEE]/40 text-[#2AABEE] text-xs font-bold flex items-center justify-between transition-all group shadow-[0_0_15px_rgba(42,171,238,0.15)]"
+            >
+              <span className="flex items-center gap-2">
+                <Send className="w-3.5 h-3.5 fill-[#2AABEE] text-[#2AABEE]" />
+                <span className="text-white">Auto Sign In with Telegram</span>
+              </span>
+              <span className="text-[10px] text-[#2AABEE] font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                <span>Free $100 Bonus</span>
+                <ArrowRight className="w-3 h-3" />
+              </span>
+            </button>
+
+            {/* 1-Click Quick Demo Sign In Button */}
+            <button
+              type="button"
+              onClick={handleInstantDemoLogin}
+              className="w-full py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-between transition-all group"
+            >
+              <span className="flex items-center gap-1.5">
+                <span>⚡</span>
+                <span>1-Click Instant Demo Login</span>
+              </span>
+              <span className="text-[10px] text-amber-400 font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                <span>$250 USDT VIP</span>
+                <ArrowRight className="w-3 h-3" />
+              </span>
+            </button>
+          </div>
         )}
 
         {errorMsg && (

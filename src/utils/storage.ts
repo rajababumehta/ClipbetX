@@ -189,6 +189,10 @@ export function saveActiveSession(account: RegisteredAccount): void {
       countryName: account.countryName,
       isAllowedJurisdiction: account.isAllowedJurisdiction,
       createdAt: account.createdAt,
+      telegramId: account.telegramId,
+      telegramUsername: account.telegramUsername,
+      telegramPhotoUrl: account.telegramPhotoUrl,
+      isTelegramUser: account.isTelegramUser,
     };
     localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(sessionUser));
   } catch (err) {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { AuthMode, UserProfile } from '../types';
-import { Plus, User, Globe, ShieldCheck, Zap } from 'lucide-react';
+import { Plus, User, Globe, ShieldCheck, Zap, Send } from 'lucide-react';
 
 interface HeaderProps {
   user: UserProfile;
@@ -98,9 +98,15 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenProfile}
               className="p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-[#1A1A1C] border border-gray-800 text-gray-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
-              <User className="w-3.5 h-3.5 text-[#00e5ff]" />
+              {user.isTelegramUser ? (
+                <div className="w-4 h-4 rounded-full bg-[#2AABEE]/20 flex items-center justify-center text-[#2AABEE]">
+                  <Send className="w-2.5 h-2.5 fill-[#2AABEE]" />
+                </div>
+              ) : (
+                <User className="w-3.5 h-3.5 text-[#00e5ff]" />
+              )}
               <span className="hidden sm:inline truncate max-w-[80px]">
-                {user.name || 'VIP Player'}
+                {user.telegramUsername ? `@${user.telegramUsername}` : user.name || 'VIP Player'}
               </span>
               <span className="text-[9px] px-1 rounded bg-[#ffd700]/20 text-[#ffd700] font-bold">
                 {user.vipLevel}

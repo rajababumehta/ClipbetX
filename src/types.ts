@@ -60,11 +60,16 @@ export interface UserProfile {
   countryName: string;
   isAllowedJurisdiction: boolean;
   createdAt?: string;
+  // Telegram Mini App Fields
+  telegramId?: number | string;
+  telegramUsername?: string;
+  telegramPhotoUrl?: string;
+  isTelegramUser?: boolean;
 }
 
 export interface RegisteredAccount {
   id: string;
-  identifier: string; // email or username or phone
+  identifier: string; // email or username or phone or telegram_id
   username: string;
   password: string; // stored for local account authentication
   name: string;
@@ -79,4 +84,9 @@ export interface RegisteredAccount {
   isAllowedJurisdiction: boolean;
   createdAt: string;
   transactions?: Transaction[];
+  // Telegram Mini App Fields
+  telegramId?: number | string;
+  telegramUsername?: string;
+  telegramPhotoUrl?: string;
+  isTelegramUser?: boolean;
 }
