@@ -224,17 +224,17 @@ export function clearActiveSession(): void {
 // Update balance & state of active user in database and session
 export function syncUserProfile(updatedUser: UserProfile): void {
   try {
-    if (!updatedUser.isLoggedIn || !updatedUser.emailOrPhone) return;
-
-    // Update active session
+    // Always persist to active session
     localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(updatedUser));
+
+    if (!updatedUser.isLoggedIn || !updatedUser.emailOrPhone) return;
 
     // Update database record
     const users = getRegisteredAccounts();
     const idx = users.findIndex(
       (u) =>
         u.identifier.toLowerCase() === updatedUser.emailOrPhone?.toLowerCase() ||
-        u.username.toLowerCase() === updatedUser.username?.toLowerCase()
+        u.username?.toLowerCase() === updatedUser.username?.toLowerCase()
     );
 
     if (idx !== -1) {

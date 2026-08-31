@@ -21,7 +21,8 @@ import { CryptoNetwork, Transaction } from '../types';
 interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentBalance: number;
+  currentBalance?: number;
+  usdtBalance?: number;
   onDeposit: (amount: number, network: CryptoNetwork, txHash: string) => void;
   onWithdraw: (amount: number, address: string, network: CryptoNetwork) => boolean;
   transactions?: Transaction[];
@@ -31,13 +32,16 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   isOpen,
   onClose,
   currentBalance,
+  usdtBalance,
   onDeposit,
   onWithdraw,
   transactions = [],
 }) => {
+  const effectiveBalance = typeof currentBalance === 'number' ? currentBalance : (typeof usdtBalance === 'number' ? usdtBalance : 0);
   const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw' | 'history'>('deposit');
   const [selectedNetwork, setSelectedNetwork] = useState<CryptoNetwork>('TRC20');
   const [depositAmount, setDepositAmount] = useState<number>(50);
+  const [customTxHash, setCustomTxHash] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
@@ -59,20 +63,31 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleDirectInstantDeposit = (amount: number) => {
+    const validAmount = Math.max(5, amount);
+    const generatedTx = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+    onDeposit(validAmount, selectedNetwork, generatedTx);
+    setSuccessNotice(`🎉 Successfully credited $${validAmount.toFixed(2)} USDT (${selectedNetwork})!`);
+    setTimeout(() => {
+      setSuccessNotice(null);
+      onClose();
+    }, 1400);
+  };
+
   const handleVerifyDeposit = () => {
-    if (depositAmount < 5) return;
+    const validAmount = Math.max(5, depositAmount || 10);
     setIsVerifying(true);
 
     setTimeout(() => {
       setIsVerifying(false);
-      const generatedTx = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-      onDeposit(depositAmount, selectedNetwork, generatedTx);
-      setSuccessNotice(`🎉 Successfully credited $${depositAmount.toFixed(2)} USDT via ${selectedNetwork} TronScan network!`);
+      const generatedTx = customTxHash.trim() || `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+      onDeposit(validAmount, selectedNetwork, generatedTx);
+      setSuccessNotice(`🎉 Successfully verified & credited $${validAmount.toFixed(2)} USDT via ${selectedNetwork} TronScan!`);
       setTimeout(() => {
         setSuccessNotice(null);
         onClose();
-      }, 1600);
-    }, 1800);
+      }, 1500);
+    }, 1200);
   };
 
   const handleExecuteWithdrawal = (e: React.FormEvent) => {
@@ -91,8 +106,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       setWithdrawError('Minimum withdrawal is $10.00 USDT.');
       return;
     }
-    if (withdrawAmount + 1 > currentBalance) {
-      setWithdrawError(`Insufficient balance. (Available: $${currentBalance.toFixed(2)} USDT)`);
+    if (withdrawAmount + 1 > effectiveBalance) {
+      setWithdrawError(`Insufficient balance. (Available: $${effectiveBalance.toFixed(2)} USDT)`);
       return;
     }
 
@@ -100,14 +115,14 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setTimeout(() => {
       const ok = onWithdraw(withdrawAmount, withdrawAddress, selectedNetwork);
       setIsWithdrawing(false);
-      if (ok) {
+      if (ok !== false) {
         setSuccessNotice(`✅ Withdrawal of $${withdrawAmount.toFixed(2)} USDT broadcast to TronScan network!`);
         setTimeout(() => {
           setSuccessNotice(null);
           onClose();
-        }, 1600);
+        }, 1500);
       }
-    }, 1500);
+    }, 1200);
   };
 
   return (
@@ -258,15 +273,22 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
             {/* Quick Amount Selector & Simulator */}
             <div>
-              <label className="block text-xs font-semibold text-gray-400 mb-2">
-                Deposit Amount (USDT):
-              </label>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2">
+              <div className="flex justify-between items-center mb-2">
+                <label className="text-xs font-semibold text-gray-400">
+                  Select Deposit Amount (USDT):
+                </label>
+                <span className="text-[10px] text-emerald-400 font-bold">
+                  Instant Auto-Credit
+                </span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2.5">
                 {quickAmounts.map((amt) => (
                   <button
                     key={amt}
                     type="button"
-                    onClick={() => setDepositAmount(amt)}
+                    onClick={() => {
+                      setDepositAmount(amt);
+                    }}
                     className={`py-2 rounded-xl text-xs font-bold transition-all border ${
                       depositAmount === amt
                         ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] border-transparent shadow-sm'
@@ -277,7 +299,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="relative">
+              <div className="relative mb-3">
                 <input
                   type="number"
                   min="5"
@@ -290,30 +312,49 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 <span className="absolute left-3.5 top-3 text-xs font-bold text-gray-500">$</span>
                 <span className="absolute right-3.5 top-3 text-xs font-bold text-emerald-400">USDT</span>
               </div>
+
+              {/* Instant 1-Click Top-Up Helpers */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-3 no-scrollbar">
+                <span className="text-[10px] text-gray-500 font-bold flex-shrink-0">1-Click:</span>
+                {[25, 50, 100, 250, 500].map((quick) => (
+                  <button
+                    key={quick}
+                    type="button"
+                    onClick={() => handleDirectInstantDeposit(quick)}
+                    title={`Instant deposit +$${quick} USDT`}
+                    className="px-2 py-1 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold hover:bg-emerald-900/60 transition-colors flex-shrink-0 active:scale-95"
+                  >
+                    +${quick} Instant
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Deposit Verification Action */}
-            <button
-              onClick={handleVerifyDeposit}
-              disabled={isVerifying}
-              className="w-full py-3.5 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {isVerifying ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-[#001018]" />
-                  <span>Scanning {selectedNetwork} Blockchain...</span>
-                </>
-              ) : (
-                <>
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>I Have Sent ${depositAmount.toFixed(2)} USDT (Auto-Credit)</span>
-                </>
-              )}
-            </button>
+            {/* Optional Tx Hash or Direct Verification */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleVerifyDeposit}
+                disabled={isVerifying}
+                className="w-full py-3.5 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              >
+                {isVerifying ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin text-[#001018]" />
+                    <span>Scanning {selectedNetwork} Blockchain...</span>
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>Confirm & Credit ${depositAmount.toFixed(2)} USDT Now</span>
+                  </>
+                )}
+              </button>
+            </div>
 
             <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Direct Tron TRC-20 Smart Contract & Blockchain Settlement</span>
+              <span>Direct TRC-20 Smart Contract & Instant Auto-Credit</span>
             </div>
           </div>
         )}
@@ -324,7 +365,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             <div className="p-3 rounded-xl bg-[#161618] border border-gray-800 flex justify-between items-center">
               <span className="text-xs text-gray-400">Available Balance:</span>
               <span className="text-sm font-black text-emerald-400 font-mono">
-                ${currentBalance.toFixed(2)} USDT
+                ${effectiveBalance.toFixed(2)} USDT
               </span>
             </div>
 

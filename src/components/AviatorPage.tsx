@@ -816,6 +816,34 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
         {/* Right Side Tools */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Real User Balance Pill */}
+          <button
+            onClick={onOpenDeposit}
+            id="aviator-top-balance-pill"
+            title="Click to Deposit / Manage Balance"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#161618] hover:bg-[#1f1f23] border border-emerald-500/40 text-xs font-bold transition-all shadow-[0_0_12px_rgba(16,185,129,0.18)] group cursor-pointer"
+          >
+            <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-[11px] font-black flex items-center justify-center border border-emerald-500/40 group-hover:scale-110 transition-transform">
+              ₮
+            </span>
+            <div className="flex flex-col text-left">
+              <span className="text-[9px] text-gray-400 font-medium leading-none">Real Balance</span>
+              <span className="text-xs sm:text-sm font-black font-mono text-emerald-400 group-hover:text-emerald-300 leading-tight">
+                ${(user?.usdtBalance ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-[10px] text-emerald-500/80">USDT</span>
+              </span>
+            </div>
+          </button>
+
+          {/* Deposit Cashier Button */}
+          <button
+            onClick={onOpenDeposit}
+            id="aviator-top-deposit-btn"
+            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] text-xs font-black shadow-[0_0_14px_rgba(0,229,255,0.35)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>Deposit</span>
+          </button>
+
           {/* Zoom Out / In Controller */}
           <div className="flex items-center gap-1 bg-[#1A1A1C] border border-gray-800 rounded-xl px-1.5 py-1">
             <button
@@ -843,7 +871,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
               type="button"
               onClick={() => updateZoom(zoomPercent === 88 ? 100 : 88)}
               title={zoomPercent === 88 ? "Switch to 100% Zoom" : "Switch to 88% Zoom Out"}
-              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/40 text-cyan-300 border border-cyan-800/40 hover:bg-cyan-900/50 transition-colors"
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/40 text-cyan-300 border border-cyan-800/40 hover:bg-cyan-900/50 transition-colors hidden sm:block"
             >
               {zoomPercent === 88 ? '100%' : 'Zoom Out'}
             </button>
@@ -871,14 +899,6 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
             <span className="hidden md:inline">SHA-512</span>
-          </button>
-
-          <button
-            onClick={onOpenDeposit}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] text-xs font-black shadow-[0_0_12px_rgba(0,229,255,0.3)] hover:brightness-110"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>Deposit</span>
           </button>
         </div>
       </div>

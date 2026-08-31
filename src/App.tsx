@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork } from './types';
+import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork, Transaction } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { AviatorPage } from './components/AviatorPage';
@@ -86,6 +86,20 @@ export default function App() {
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [complianceModalOpen, setComplianceModalOpen] = useState(false);
   const [activePlayGame, setActivePlayGame] = useState<GameItem | null>(null);
+
+  // Transactions list state
+  const [transactions, setTransactions] = useState<Transaction[]>(() => [
+    {
+      id: 'tx_init_1',
+      type: 'deposit',
+      amount: 100.0,
+      currency: 'USDT',
+      network: 'TRC20',
+      status: 'completed',
+      timestamp: 'Today',
+      txHash: '0x3a9b...f4c2',
+    },
+  ]);
 
   // Toast notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -185,14 +199,28 @@ export default function App() {
       syncUserProfile(updated);
       return updated;
     });
-    showToast(`✅ +$${amount.toFixed(2)} USDT (TRC-20) confirmed & saved to your account!`);
+
+    const newTx: Transaction = {
+      id: 'tx_dep_' + Date.now(),
+      type: 'deposit',
+      amount: amount,
+      currency: 'USDT',
+      network: network || 'TRC20',
+      status: 'completed',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      txHash: txHash || `0x${Date.now().toString(16)}`,
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
+    triggerTelegramHaptic('success');
+    showToast(`✅ +$${amount.toFixed(2)} USDT (${network || 'TRC20'}) confirmed & added to your balance!`);
   };
 
   // Crypto Withdrawal handler
-  const handleWithdraw = (amount: number, toAddress: string, network: CryptoNetwork) => {
+  const handleWithdraw = (amount: number, toAddress: string, network: CryptoNetwork): boolean => {
     if (user.usdtBalance < amount) {
       showToast('❌ Insufficient USDT balance for withdrawal.');
-      return;
+      return false;
     }
     setUser((prev) => {
       const updated: UserProfile = {
@@ -202,7 +230,22 @@ export default function App() {
       syncUserProfile(updated);
       return updated;
     });
+
+    const newTx: Transaction = {
+      id: 'tx_wd_' + Date.now(),
+      type: 'withdraw',
+      amount: amount,
+      currency: 'USDT',
+      network: network || 'TRC20',
+      status: 'completed',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      txHash: `0x${Date.now().toString(16)}`,
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
+    triggerTelegramHaptic('medium');
     showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT broadcast to Tron network!`);
+    return true;
   };
 
   // Bonus Claim handler
@@ -217,6 +260,20 @@ export default function App() {
       syncUserProfile(updated);
       return updated;
     });
+
+    const newTx: Transaction = {
+      id: 'tx_bonus_' + Date.now(),
+      type: 'bonus',
+      amount: amount,
+      currency: 'USDT',
+      network: 'TRC20',
+      status: 'completed',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      gameTitle: 'VIP Welcome Bonus',
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
+    triggerTelegramHaptic('success');
     showToast(`🎁 +$${amount.toFixed(2)} USDT Welcome Bonus Credited & Saved!`);
   };
 
@@ -370,10 +427,12 @@ export default function App() {
       {/* Real Crypto Cashier Modal (Deposit / Withdraw USDT TRC-20) */}
       <DepositModal
         isOpen={depositModalOpen}
+        currentBalance={user.usdtBalance}
         usdtBalance={user.usdtBalance}
         onClose={() => setDepositModalOpen(false)}
         onDeposit={handleDeposit}
         onWithdraw={handleWithdraw}
+        transactions={transactions}
       />
 
       {/* Bonus & VIP Rewards Modal */}
