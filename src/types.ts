@@ -40,9 +40,12 @@ export interface Transaction {
   currency: string;
   network?: CryptoNetwork;
   txHash?: string;
-  status: 'completed' | 'pending' | 'failed';
+  toAddress?: string;
+  status: 'completed' | 'pending' | 'failed' | 'rejected';
   timestamp: string;
   gameTitle?: string;
+  adminNotes?: string;
+  requestId?: string;
 }
 
 export interface UserProfile {

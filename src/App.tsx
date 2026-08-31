@@ -29,6 +29,8 @@ import {
   getAdminSession,
   clearAdminSession,
   submitWithdrawalRequest,
+  getUserTransactions,
+  recordUserTransaction,
 } from './utils/storage';
 import {
   initTelegramWebApp,
@@ -99,19 +101,23 @@ export default function App() {
   const [complianceModalOpen, setComplianceModalOpen] = useState(false);
   const [activePlayGame, setActivePlayGame] = useState<GameItem | null>(null);
 
-  // Transactions list state
-  const [transactions, setTransactions] = useState<Transaction[]>(() => [
-    {
-      id: 'tx_init_1',
-      type: 'deposit',
-      amount: 100.0,
-      currency: 'USDT',
-      network: 'TRC20',
-      status: 'completed',
-      timestamp: 'Today',
-      txHash: '0x3a9b...f4c2',
-    },
-  ]);
+  // Transactions list state initialized from persistent storage
+  const [transactions, setTransactions] = useState<Transaction[]>(() => getUserTransactions());
+
+  // Real-time synchronization of transactions across Admin actions and user actions
+  useEffect(() => {
+    const handleTxUpdate = () => {
+      setTransactions(getUserTransactions());
+    };
+
+    window.addEventListener('clipbetx_transactions_updated', handleTxUpdate);
+    window.addEventListener('storage', handleTxUpdate);
+
+    return () => {
+      window.removeEventListener('clipbetx_transactions_updated', handleTxUpdate);
+      window.removeEventListener('storage', handleTxUpdate);
+    };
+  }, []);
 
   // Toast notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -258,7 +264,8 @@ export default function App() {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       txHash: txHash || `0x${Date.now().toString(16)}`,
     };
-    setTransactions((prev) => [newTx, ...prev]);
+    recordUserTransaction(newTx);
+    setTransactions(getUserTransactions());
 
     triggerTelegramHaptic('success');
     showToast(`✅ +$${amount.toFixed(2)} USDT (${network || 'TRC20'}) confirmed & added to your balance!`);
@@ -279,19 +286,7 @@ export default function App() {
       return updated;
     });
 
-    const newTx: Transaction = {
-      id: 'tx_wd_' + Date.now(),
-      type: 'withdraw',
-      amount: amount,
-      currency: 'USDT',
-      network: network || 'TRC20',
-      status: 'completed',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      txHash: `0x${Date.now().toString(16)}`,
-    };
-    setTransactions((prev) => [newTx, ...prev]);
-
-    // Record into Admin Panel's withdrawal requests database
+    // Record into Admin Panel's queue (this also records the 'pending' transaction into history)
     submitWithdrawalRequest({
       userId: user.emailOrPhone || 'user_' + Date.now(),
       userName: user.name || user.username || 'Casino Player',
@@ -299,11 +294,13 @@ export default function App() {
       amount: amount,
       network: network || 'TRC20',
       trc20Address: toAddress,
-      adminNotes: 'Submitted via TRC-20 Cashier',
+      adminNotes: 'Submitted via TRC-20 Cashier (Pending Master Admin Approval)',
     });
 
+    setTransactions(getUserTransactions());
+
     triggerTelegramHaptic('medium');
-    showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT recorded & queued for Admin review!`);
+    showToast(`⏳ Withdrawal of $${amount.toFixed(2)} USDT is now PENDING Admin Approval!`);
     return true;
   };
 

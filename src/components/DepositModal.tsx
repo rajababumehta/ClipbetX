@@ -451,53 +451,136 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
         {/* HISTORY TAB */}
         {activeTab === 'history' && (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+            <div className="p-2.5 rounded-xl bg-[#141418] border border-gray-800 flex items-center justify-between text-xs">
+              <span className="text-gray-400 font-semibold flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[#00e5ff]" />
+                <span>Live Blockchain & Settlement Status</span>
+              </span>
+              <span className="text-[10px] text-gray-500 font-mono">
+                {transactions.length} {transactions.length === 1 ? 'Record' : 'Records'}
+              </span>
+            </div>
+
             {transactions.length === 0 ? (
               <div className="text-center py-8 text-xs text-gray-500">
                 No recent crypto transactions yet.
               </div>
             ) : (
-              transactions.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="p-3 rounded-xl bg-[#161618] border border-gray-800 flex items-center justify-between text-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${
-                        tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
-                          ? 'bg-emerald-500/20 text-emerald-400'
-                          : 'bg-red-500/20 text-red-400'
-                      }`}
-                    >
-                      {tx.type === 'deposit' ? '⬇' : tx.type === 'withdraw' ? '⬆' : tx.type === 'bet_win' ? '🏆' : '🎯'}
-                    </div>
-                    <div>
-                      <div className="font-bold text-gray-200 capitalize">
-                        {tx.type === 'bet_win' ? `Win (${tx.gameTitle || 'Game'})` : tx.type}
+              transactions.map((tx) => {
+                const isPending = tx.status === 'pending';
+                const isCompleted = tx.status === 'completed';
+                const isRejected = tx.status === 'rejected' || tx.status === 'failed';
+
+                return (
+                  <div
+                    key={tx.id}
+                    className={`p-3 rounded-xl border transition-all ${
+                      isPending
+                        ? 'bg-[#181610] border-amber-500/40 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
+                        : isCompleted
+                        ? 'bg-[#161618] border-gray-800'
+                        : 'bg-[#181212] border-red-500/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${
+                            tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : isPending
+                              ? 'bg-amber-500/20 text-amber-400 animate-pulse'
+                              : 'bg-red-500/20 text-red-400'
+                          }`}
+                        >
+                          {tx.type === 'deposit' ? '⬇' : tx.type === 'withdraw' ? '⬆' : tx.type === 'bet_win' ? '🏆' : '🎯'}
+                        </div>
+                        <div>
+                          <div className="font-bold text-gray-200 capitalize flex items-center gap-1.5">
+                            <span>{tx.type === 'bet_win' ? `Win (${tx.gameTitle || 'Game'})` : tx.type}</span>
+                            {isPending && (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 text-[9px] font-mono font-bold animate-pulse">
+                                PENDING REVIEW
+                              </span>
+                            )}
+                            {isCompleted && tx.type === 'withdraw' && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-mono font-bold">
+                                CONFIRMED
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-gray-400 font-mono">
+                            {tx.timestamp} • {tx.network || 'TRC20'}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-gray-500 font-mono">
-                        {tx.timestamp} • {tx.network || 'TRC20'}
+                      <div className="text-right">
+                        <div
+                          className={`font-mono font-black ${
+                            tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
+                              ? 'text-emerald-400'
+                              : isPending
+                              ? 'text-amber-400'
+                              : 'text-red-400'
+                          }`}
+                        >
+                          {tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus' ? '+' : '-'}$
+                          {tx.amount.toFixed(2)} USDT
+                        </div>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold inline-block mt-0.5 ${
+                            isPending
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              : isCompleted
+                              ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-red-950/60 text-red-300 border border-red-500/30'
+                          }`}
+                        >
+                          {isPending ? '⏳ Admin Pending' : isCompleted ? '✅ Completed' : '❌ Rejected'}
+                        </span>
                       </div>
                     </div>
+
+                    {/* Extended Details */}
+                    {isPending && (
+                      <div className="mt-2 pt-2 border-t border-amber-500/20 flex items-center justify-between text-[10px] text-amber-300/80 font-mono">
+                        <span>Status: Awaiting Admin Approval from Portal</span>
+                        <span className="flex items-center gap-1 text-amber-400">
+                          <Clock className="w-3 h-3 animate-spin" />
+                          <span>Processing</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {isCompleted && tx.txHash && (
+                      <div className="mt-2 pt-2 border-t border-gray-800 flex items-center justify-between text-[10px] text-gray-400 font-mono">
+                        <span className="truncate max-w-[200px] text-emerald-400/90">
+                          TxID: {tx.txHash.slice(0, 10)}...{tx.txHash.slice(-6)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(tx.txHash || '');
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1500);
+                          }}
+                          className="text-[#00e5ff] hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copy Hash</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {isRejected && tx.adminNotes && (
+                      <div className="mt-2 pt-2 border-t border-red-500/20 text-[10px] text-red-400 font-mono">
+                        Note: {tx.adminNotes}
+                      </div>
+                    )}
                   </div>
-                  <div className="text-right">
-                    <div
-                      className={`font-mono font-black ${
-                        tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus'
-                          ? 'text-emerald-400'
-                          : 'text-red-400'
-                      }`}
-                    >
-                      {tx.type === 'deposit' || tx.type === 'bet_win' || tx.type === 'bonus' ? '+' : '-'}$
-                      {tx.amount.toFixed(2)} USDT
-                    </div>
-                    <span className="text-[9px] px-1 rounded bg-gray-800 text-emerald-300 font-mono">
-                      Completed
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

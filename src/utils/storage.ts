@@ -4,6 +4,7 @@ const USERS_DB_KEY = 'clipbetx_users_database_v2';
 const ACTIVE_SESSION_KEY = 'clipbetx_active_session_v2';
 const WITHDRAWALS_KEY = 'clipbetx_withdrawals_queue_v1';
 const ADMIN_SESSION_KEY = 'clipbetx_admin_secure_session_v1';
+const TRANSACTIONS_KEY = 'clipbetx_transactions_history_v3';
 
 // Strict Admin Credentials
 export const ADMIN_CREDENTIALS = {
@@ -365,6 +366,58 @@ export function clearAdminSession(): void {
 }
 
 // ----------------------------------------------------
+// TRANSACTION HISTORY PERSISTENCE & SYNC
+// ----------------------------------------------------
+
+export const DEFAULT_INITIAL_TRANSACTIONS: Transaction[] = [
+  {
+    id: 'tx_seed_1',
+    type: 'deposit',
+    amount: 100.0,
+    currency: 'USDT',
+    network: 'TRC20',
+    status: 'completed',
+    timestamp: 'Today',
+    txHash: '0x3a9b91c28f1104e7b889a77bc9910eaf381274619bfa11d0879c2331bfa82910c',
+  },
+];
+
+export function getUserTransactions(): Transaction[] {
+  try {
+    const raw = localStorage.getItem(TRANSACTIONS_KEY);
+    if (!raw) {
+      localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(DEFAULT_INITIAL_TRANSACTIONS));
+      return DEFAULT_INITIAL_TRANSACTIONS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return DEFAULT_INITIAL_TRANSACTIONS;
+    }
+    return parsed;
+  } catch (err) {
+    console.error('Failed to read transactions:', err);
+    return DEFAULT_INITIAL_TRANSACTIONS;
+  }
+}
+
+export function saveUserTransactions(txs: Transaction[]): void {
+  try {
+    localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(txs));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('clipbetx_transactions_updated', { detail: txs }));
+    }
+  } catch (err) {
+    console.error('Failed to save transactions:', err);
+  }
+}
+
+export function recordUserTransaction(tx: Transaction): void {
+  const all = getUserTransactions();
+  const updated = [tx, ...all.filter((t) => t.id !== tx.id)];
+  saveUserTransactions(updated);
+}
+
+// ----------------------------------------------------
 // USER WITHDRAWAL REQUESTS QUEUE & MANAGEMENT
 // ----------------------------------------------------
 
@@ -390,6 +443,9 @@ export function getWithdrawalRequests(): WithdrawalRequest[] {
 export function saveWithdrawalRequests(requests: WithdrawalRequest[]): void {
   try {
     localStorage.setItem(WITHDRAWALS_KEY, JSON.stringify(requests));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('clipbetx_withdrawals_updated', { detail: requests }));
+    }
   } catch (err) {
     console.error('Failed to save withdrawals:', err);
   }
@@ -404,8 +460,9 @@ export function submitWithdrawalRequest(params: {
   trc20Address: string;
   adminNotes?: string;
 }): WithdrawalRequest {
+  const reqId = 'wd_req_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
   const newReq: WithdrawalRequest = {
-    id: 'wd_req_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+    id: reqId,
     userId: params.userId || 'user_' + Date.now(),
     userName: params.userName || 'Casino Player',
     userEmail: params.userEmail || 'anonymous@player.vip',
@@ -420,6 +477,22 @@ export function submitWithdrawalRequest(params: {
   const all = getWithdrawalRequests();
   const updated = [newReq, ...all];
   saveWithdrawalRequests(updated);
+
+  // Also record initial Pending withdrawal in user transaction history
+  const userTx: Transaction = {
+    id: 'tx_wd_' + Date.now(),
+    requestId: reqId,
+    type: 'withdraw',
+    amount: params.amount,
+    currency: 'USDT',
+    network: params.network || 'TRC20',
+    toAddress: params.trc20Address,
+    status: 'pending',
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    adminNotes: 'Awaiting Master Admin Confirmation & Tron Blockchain broadcast',
+  };
+  recordUserTransaction(userTx);
+
   return newReq;
 }
 
@@ -434,30 +507,74 @@ export function updateWithdrawalStatus(
   if (idx === -1) return { success: false };
 
   const target = all[idx];
+  const generatedTxHash =
+    txHash ||
+    target.txHash ||
+    (status === 'completed' || status === 'approved'
+      ? `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
+      : undefined);
+
   const updatedReq: WithdrawalRequest = {
     ...target,
     status,
     processedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
-    txHash: txHash || target.txHash || (status === 'completed' ? `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}` : undefined),
+    txHash: generatedTxHash,
     adminNotes: adminNotes || target.adminNotes,
   };
 
   all[idx] = updatedReq;
   saveWithdrawalRequests(all);
 
-  // If rejected, refund the user balance if registered
-  if (status === 'rejected') {
-    const users = getRegisteredAccounts();
-    const userIdx = users.findIndex(
-      (u) =>
-        u.id === target.userId ||
-        u.identifier.toLowerCase() === target.userEmail.toLowerCase() ||
-        u.name.toLowerCase() === target.userName.toLowerCase()
-    );
-    if (userIdx !== -1) {
+  // SYNC USER TRANSACTION HISTORY: Update matching transaction from 'pending' to 'completed' or 'rejected'
+  const userTxs = getUserTransactions();
+  let txUpdated = false;
+  const newTxs = userTxs.map((tx) => {
+    if (tx.requestId === requestId || tx.id === requestId || (tx.type === 'withdraw' && tx.status === 'pending' && Math.abs(tx.amount - target.amount) < 0.01)) {
+      txUpdated = true;
+      return {
+        ...tx,
+        status: (status === 'approved' || status === 'completed') ? 'completed' : 'rejected',
+        txHash: generatedTxHash || tx.txHash,
+        adminNotes: adminNotes || (status === 'completed' || status === 'approved' ? 'Confirmed & Settled by Admin' : 'Rejected by Admin'),
+      } as Transaction;
+    }
+    return tx;
+  });
+
+  if (txUpdated) {
+    saveUserTransactions(newTxs);
+  }
+
+  // Also update registered account transactions record if present
+  const users = getRegisteredAccounts();
+  const userIdx = users.findIndex(
+    (u) =>
+      u.id === target.userId ||
+      u.identifier.toLowerCase() === target.userEmail.toLowerCase() ||
+      u.name.toLowerCase() === target.userName.toLowerCase()
+  );
+
+  if (userIdx !== -1) {
+    if (users[userIdx].transactions) {
+      users[userIdx].transactions = users[userIdx].transactions.map((tx) => {
+        if (tx.requestId === requestId || tx.id === requestId || (tx.type === 'withdraw' && tx.status === 'pending')) {
+          return {
+            ...tx,
+            status: (status === 'approved' || status === 'completed') ? 'completed' : 'rejected',
+            txHash: generatedTxHash || tx.txHash,
+          } as Transaction;
+        }
+        return tx;
+      });
+    }
+
+    if (status === 'rejected') {
       users[userIdx].usdtBalance += target.amount;
-      saveRegisteredAccounts(users);
-      // Sync active session if currently logged in as this user
+    }
+
+    saveRegisteredAccounts(users);
+
+    if (status === 'rejected') {
       const current = getActiveSession();
       if (current && (current.emailOrPhone === users[userIdx].identifier || current.username === users[userIdx].username)) {
         current.usdtBalance += target.amount;
