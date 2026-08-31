@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { AuthMode, RegisteredAccount } from '../types';
-import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight, Send } from 'lucide-react';
-import { authenticateAccount, registerAccount, getRegisteredAccounts } from '../utils/storage';
+import { AuthMode, RegisteredAccount, AdminSession } from '../types';
+import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight, Send, Key } from 'lucide-react';
+import { authenticateAccount, registerAccount, getRegisteredAccounts, verifyAdminCredentials, ADMIN_CREDENTIALS } from '../utils/storage';
 import { getTelegramUser, isTelegramMiniApp, autoLoginOrCreateTelegramAccount, triggerTelegramHaptic } from '../utils/telegram';
 
 interface AuthModalProps {
   isOpen: boolean;
   initialMode: AuthMode;
   onClose: () => void;
-  onSuccess: (identifier: string, account?: RegisteredAccount) => void;
+  onSuccess: (identifier: string, account?: RegisteredAccount, isAdmin?: boolean) => void;
+  onAdminSuccess?: (session: AdminSession) => void;
   onOpenCompliance?: () => void;
   promptMessage?: string | null;
 }
@@ -18,6 +19,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode,
   onClose,
   onSuccess,
+  onAdminSuccess,
   onOpenCompliance,
   promptMessage,
 }) => {
@@ -42,9 +44,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setErrorMsg('');
 
-    if (!identifier.trim()) {
+    const cleanIdentifier = identifier.trim();
+    if (!cleanIdentifier) {
       setErrorMsg('Please enter your email address or username.');
       return;
+    }
+
+    // CHECK FOR MASTER ADMIN CREDENTIALS
+    if (cleanIdentifier.toLowerCase() === ADMIN_CREDENTIALS.email.toLowerCase()) {
+      if (mode === 'register') {
+        setErrorMsg('clipxbet@gmail.com is the reserved Master Admin account. Please switch to the Sign In tab.');
+        return;
+      }
+
+      // Strict Admin Password Verification: AI12XCLIP
+      const adminAuth = verifyAdminCredentials(cleanIdentifier, password);
+      if (adminAuth.success && adminAuth.session) {
+        triggerTelegramHaptic('success');
+        setSuccessNotice('🔐 Master Admin Authenticated! Launching Super Admin Dashboard...');
+        setTimeout(() => {
+          if (onAdminSuccess) {
+            onAdminSuccess(adminAuth.session!);
+          }
+          onSuccess(ADMIN_CREDENTIALS.email, undefined, true);
+          setSuccessNotice(null);
+          setIdentifier('');
+          setPassword('');
+          onClose();
+        }, 900);
+        return;
+      } else {
+        setErrorMsg('❌ Access Denied: Incorrect password for Master Admin portal.');
+        return;
+      }
     }
 
     if (password.length < 6) {
@@ -64,7 +96,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       // Perform persistent account registration
-      const result = registerAccount(identifier, password, username || identifier.split('@')[0]);
+      const result = registerAccount(cleanIdentifier, password, username || cleanIdentifier.split('@')[0]);
       if (!result.success || !result.account) {
         setErrorMsg(result.error || 'Registration failed. Please try again.');
         return;
@@ -72,7 +104,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       setSuccessNotice(`🎉 Account created! Welcome, ${result.account.name}! Starting your USDT wallet...`);
       setTimeout(() => {
-        onSuccess(result.account!.identifier, result.account);
+        onSuccess(result.account!.identifier, result.account, false);
         setSuccessNotice(null);
         setIdentifier('');
         setUsername('');
@@ -81,8 +113,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       }, 1000);
     } else {
-      // Perform authentication
-      const result = authenticateAccount(identifier, password);
+      // Perform regular user authentication
+      const result = authenticateAccount(cleanIdentifier, password);
       if (!result.success || !result.account) {
         setErrorMsg(result.error || 'Sign in failed. Please check credentials or Sign Up.');
         return;
@@ -90,7 +122,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       setSuccessNotice(`✨ Signed in successfully! Welcome back, ${result.account.name}!`);
       setTimeout(() => {
-        onSuccess(result.account!.identifier, result.account);
+        onSuccess(result.account!.identifier, result.account, false);
         setSuccessNotice(null);
         setIdentifier('');
         setPassword('');
@@ -107,11 +139,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (result.success && result.account) {
       setSuccessNotice(`⚡ Logged in as ${result.account.name}! Loaded $${result.account.usdtBalance.toFixed(2)} USDT.`);
       setTimeout(() => {
-        onSuccess(result.account!.identifier, result.account);
+        onSuccess(result.account!.identifier, result.account, false);
         setSuccessNotice(null);
         onClose();
       }, 700);
     }
+  };
+
+  const handleAdminPortalShortcut = () => {
+    setMode('login');
+    setIdentifier('clipxbet@gmail.com');
+    setPassword('AI12XCLIP');
+    setErrorMsg('');
   };
 
   const handleTelegramAutoConnect = () => {
@@ -428,14 +467,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl font-bold text-xs bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all mt-4"
+              className="w-full py-3.5 rounded-xl font-bold text-xs bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all mt-4 cursor-pointer"
             >
               {mode === 'login' ? 'Sign In & Load Balance' : 'Complete Sign Up & Save Account'}
             </button>
+
+            {/* Master Admin Portal Trigger */}
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={handleAdminPortalShortcut}
+                className="text-[11px] text-gray-500 hover:text-emerald-400 font-mono transition-colors inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Key className="w-3 h-3 text-emerald-400" />
+                <span>Super Admin Portal Login</span>
+              </button>
+            </div>
           </form>
         )}
 
-        <div className="mt-4 pt-3 border-t border-gray-800 flex items-center justify-between text-[10px] text-gray-500">
+        <div className="mt-3 pt-3 border-t border-gray-800 flex items-center justify-between text-[10px] text-gray-500">
           <span className="flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-400" />
             <span>Local Database Synced ({registeredUsersCount} Saved {registeredUsersCount === 1 ? 'User' : 'Users'})</span>
@@ -444,7 +495,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               onClick={onOpenCompliance}
-              className="text-[#00e5ff] hover:underline"
+              className="text-[#00e5ff] hover:underline cursor-pointer"
             >
               Licensing Notice
             </button>

@@ -1,10 +1,59 @@
-import { RegisteredAccount, UserProfile, Transaction } from '../types';
+import { RegisteredAccount, UserProfile, Transaction, WithdrawalRequest, AdminSession, CryptoNetwork } from '../types';
 
 const USERS_DB_KEY = 'clipbetx_users_database_v2';
 const ACTIVE_SESSION_KEY = 'clipbetx_active_session_v2';
-const TRANSACTIONS_KEY = 'clipbetx_transactions_v2';
+const WITHDRAWALS_KEY = 'clipbetx_withdrawals_queue_v1';
+const ADMIN_SESSION_KEY = 'clipbetx_admin_secure_session_v1';
+
+// Strict Admin Credentials
+export const ADMIN_CREDENTIALS = {
+  email: 'clipxbet@gmail.com',
+  password: 'AI12XCLIP',
+  role: 'super_admin' as const,
+};
 
 const DEFAULT_TRC20_ADDRESS = 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H';
+
+const SEED_WITHDRAWALS: WithdrawalRequest[] = [
+  {
+    id: 'wd_req_101',
+    userId: 'user_seed_demo_1',
+    userName: 'Demo VIP Player',
+    userEmail: 'demo@clipbet.vip',
+    amount: 150.0,
+    network: 'TRC20',
+    trc20Address: 'TNPeeaaTKti5Q6z5KqG8bMKn86jD4xRsw8',
+    status: 'pending',
+    requestedAt: '2026-08-31 09:12:45',
+    adminNotes: 'Awaiting TronScan batch transfer',
+  },
+  {
+    id: 'wd_req_102',
+    userId: 'user_tg_pilot_88',
+    userName: 'Alex Pilot',
+    userEmail: 'tg_pilot_9281@t.me',
+    amount: 320.0,
+    network: 'TRC20',
+    trc20Address: 'TLyqzVGLV1srkB7dToTApsgihc4T9bGw2m',
+    status: 'completed',
+    requestedAt: '2026-08-30 18:40:10',
+    processedAt: '2026-08-30 18:42:25',
+    txHash: '0x88fc91a3b123d4e8992a77bc9910eaf381274619bfa11d0879c2331bfa82910c',
+    adminNotes: 'Auto-settled via TronScan Smart Contract',
+  },
+  {
+    id: 'wd_req_103',
+    userId: 'user_vip_john',
+    userName: 'John Crypto',
+    userEmail: 'john.trc@gmail.com',
+    amount: 500.0,
+    network: 'TRC20',
+    trc20Address: 'TE2R5ApmRBauewBQe8gCmkLR9b7Fq6mZc7',
+    status: 'pending',
+    requestedAt: '2026-08-31 10:05:18',
+    adminNotes: 'High-roller VIP payout',
+  },
+];
 
 const SEED_ACCOUNTS: RegisteredAccount[] = [
   {
@@ -250,4 +299,179 @@ export function syncUserProfile(updatedUser: UserProfile): void {
   } catch (err) {
     console.error('Failed to sync user profile:', err);
   }
+}
+
+// ----------------------------------------------------
+// ADMIN AUTHENTICATION & SECURE ACCESS
+// ----------------------------------------------------
+
+export function verifyAdminCredentials(
+  identifier: string,
+  pass: string
+): { success: boolean; error?: string; session?: AdminSession } {
+  const cleanEmail = identifier.trim().toLowerCase();
+  const cleanPass = pass.trim();
+
+  if (
+    cleanEmail === ADMIN_CREDENTIALS.email.toLowerCase() &&
+    cleanPass === ADMIN_CREDENTIALS.password
+  ) {
+    const adminSession: AdminSession = {
+      isAuthenticated: true,
+      adminEmail: ADMIN_CREDENTIALS.email,
+      role: 'super_admin',
+      token: 'admin_tok_' + Math.random().toString(36).substring(2) + '_' + Date.now(),
+      loginTime: new Date().toISOString(),
+    };
+    saveAdminSession(adminSession);
+    return { success: true, session: adminSession };
+  }
+
+  return {
+    success: false,
+    error: 'Invalid Admin credentials! Only authorized super-admin can sign in.',
+  };
+}
+
+export function saveAdminSession(session: AdminSession): void {
+  try {
+    localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+  } catch (err) {
+    console.error('Failed to save admin session:', err);
+  }
+}
+
+export function getAdminSession(): AdminSession | null {
+  try {
+    const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.isAuthenticated && parsed.adminEmail === ADMIN_CREDENTIALS.email) {
+      return parsed;
+    }
+    return null;
+  } catch (err) {
+    console.error('Failed to parse admin session:', err);
+    return null;
+  }
+}
+
+export function clearAdminSession(): void {
+  try {
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch (err) {
+    console.error('Failed to clear admin session:', err);
+  }
+}
+
+// ----------------------------------------------------
+// USER WITHDRAWAL REQUESTS QUEUE & MANAGEMENT
+// ----------------------------------------------------
+
+export function getWithdrawalRequests(): WithdrawalRequest[] {
+  try {
+    const raw = localStorage.getItem(WITHDRAWALS_KEY);
+    if (!raw) {
+      localStorage.setItem(WITHDRAWALS_KEY, JSON.stringify(SEED_WITHDRAWALS));
+      return SEED_WITHDRAWALS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      localStorage.setItem(WITHDRAWALS_KEY, JSON.stringify(SEED_WITHDRAWALS));
+      return SEED_WITHDRAWALS;
+    }
+    return parsed;
+  } catch (err) {
+    console.error('Failed to read withdrawals:', err);
+    return SEED_WITHDRAWALS;
+  }
+}
+
+export function saveWithdrawalRequests(requests: WithdrawalRequest[]): void {
+  try {
+    localStorage.setItem(WITHDRAWALS_KEY, JSON.stringify(requests));
+  } catch (err) {
+    console.error('Failed to save withdrawals:', err);
+  }
+}
+
+export function submitWithdrawalRequest(params: {
+  userId?: string;
+  userName: string;
+  userEmail: string;
+  amount: number;
+  network?: CryptoNetwork;
+  trc20Address: string;
+  adminNotes?: string;
+}): WithdrawalRequest {
+  const newReq: WithdrawalRequest = {
+    id: 'wd_req_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+    userId: params.userId || 'user_' + Date.now(),
+    userName: params.userName || 'Casino Player',
+    userEmail: params.userEmail || 'anonymous@player.vip',
+    amount: params.amount,
+    network: params.network || 'TRC20',
+    trc20Address: params.trc20Address,
+    status: 'pending',
+    requestedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+    adminNotes: params.adminNotes || 'Requested via TRC-20 Cashier',
+  };
+
+  const all = getWithdrawalRequests();
+  const updated = [newReq, ...all];
+  saveWithdrawalRequests(updated);
+  return newReq;
+}
+
+export function updateWithdrawalStatus(
+  requestId: string,
+  status: 'approved' | 'completed' | 'rejected',
+  txHash?: string,
+  adminNotes?: string
+): { success: boolean; request?: WithdrawalRequest } {
+  const all = getWithdrawalRequests();
+  const idx = all.findIndex((r) => r.id === requestId);
+  if (idx === -1) return { success: false };
+
+  const target = all[idx];
+  const updatedReq: WithdrawalRequest = {
+    ...target,
+    status,
+    processedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+    txHash: txHash || target.txHash || (status === 'completed' ? `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}` : undefined),
+    adminNotes: adminNotes || target.adminNotes,
+  };
+
+  all[idx] = updatedReq;
+  saveWithdrawalRequests(all);
+
+  // If rejected, refund the user balance if registered
+  if (status === 'rejected') {
+    const users = getRegisteredAccounts();
+    const userIdx = users.findIndex(
+      (u) =>
+        u.id === target.userId ||
+        u.identifier.toLowerCase() === target.userEmail.toLowerCase() ||
+        u.name.toLowerCase() === target.userName.toLowerCase()
+    );
+    if (userIdx !== -1) {
+      users[userIdx].usdtBalance += target.amount;
+      saveRegisteredAccounts(users);
+      // Sync active session if currently logged in as this user
+      const current = getActiveSession();
+      if (current && (current.emailOrPhone === users[userIdx].identifier || current.username === users[userIdx].username)) {
+        current.usdtBalance += target.amount;
+        saveActiveSession(users[userIdx]);
+      }
+    }
+  }
+
+  return { success: true, request: updatedReq };
+}
+
+export function deleteWithdrawalRequest(requestId: string): boolean {
+  const all = getWithdrawalRequests();
+  const filtered = all.filter((r) => r.id !== requestId);
+  saveWithdrawalRequests(filtered);
+  return true;
 }

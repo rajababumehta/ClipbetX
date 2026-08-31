@@ -60,11 +60,35 @@ export interface UserProfile {
   countryName: string;
   isAllowedJurisdiction: boolean;
   createdAt?: string;
+  isAdmin?: boolean;
   // Telegram Mini App Fields
   telegramId?: number | string;
   telegramUsername?: string;
   telegramPhotoUrl?: string;
   isTelegramUser?: boolean;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  amount: number;
+  network: CryptoNetwork;
+  trc20Address: string;
+  status: 'pending' | 'approved' | 'completed' | 'rejected';
+  requestedAt: string;
+  processedAt?: string;
+  txHash?: string;
+  adminNotes?: string;
+}
+
+export interface AdminSession {
+  isAuthenticated: boolean;
+  adminEmail: string;
+  role: 'super_admin';
+  token: string;
+  loginTime: string;
 }
 
 export interface RegisteredAccount {

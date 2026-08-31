@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork, Transaction } from './types';
+import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork, Transaction, AdminSession } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { AviatorPage } from './components/AviatorPage';
@@ -21,7 +21,15 @@ import { BonusModal } from './components/BonusModal';
 import { ProfileModal } from './components/ProfileModal';
 import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
-import { getActiveSession, syncUserProfile, clearActiveSession } from './utils/storage';
+import { AdminPanelModal } from './components/AdminPanelModal';
+import {
+  getActiveSession,
+  syncUserProfile,
+  clearActiveSession,
+  getAdminSession,
+  clearAdminSession,
+  submitWithdrawalRequest,
+} from './utils/storage';
 import {
   initTelegramWebApp,
   isTelegramMiniApp,
@@ -50,6 +58,10 @@ export default function App() {
       isAllowedJurisdiction: true,
     };
   });
+
+  // Master Admin session state
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getAdminSession());
+  const [adminPanelOpen, setAdminPanelOpen] = useState<boolean>(false);
 
   // Track if running inside Telegram environment
   const [inTelegram, setInTelegram] = useState<boolean>(false);
@@ -124,7 +136,33 @@ export default function App() {
     handleOpenAuth('register');
   };
 
-  const handleAuthSuccess = (identifier: string, updatedProfile?: UserProfile) => {
+  const handleAuthSuccess = (identifier: string, updatedProfile?: UserProfile, isAdmin?: boolean) => {
+    if (isAdmin || identifier.toLowerCase() === 'clipxbet@gmail.com') {
+      const adminSess = getAdminSession();
+      setAdminSession(adminSess);
+      const adminProfile: UserProfile = {
+        isLoggedIn: true,
+        isAdmin: true,
+        emailOrPhone: 'clipxbet@gmail.com',
+        username: 'MasterAdmin',
+        name: 'Master Admin',
+        usdtBalance: 99999.0,
+        vipLevel: 'Diamond',
+        vipProgress: 100,
+        trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+        bonusClaimed: true,
+        kycStatus: 'Verified (Global Tier 1)',
+        countryCode: 'INT',
+        countryName: 'Admin Super Control (Curacao #8048)',
+        isAllowedJurisdiction: true,
+      };
+      setUser(adminProfile);
+      syncUserProfile(adminProfile);
+      setAdminPanelOpen(true);
+      showToast('👑 Master Admin Authenticated! Opened Super Admin Dashboard.');
+      return;
+    }
+
     if (updatedProfile) {
       setUser(updatedProfile);
       syncUserProfile(updatedProfile);
@@ -155,6 +193,8 @@ export default function App() {
 
   const handleLogout = () => {
     clearActiveSession();
+    clearAdminSession();
+    setAdminSession(null);
     setUser({
       isLoggedIn: false,
       emailOrPhone: '',
@@ -170,6 +210,14 @@ export default function App() {
       isAllowedJurisdiction: true,
     });
     showToast('Logged out of session. Data saved safely.');
+  };
+
+  const handleLogoutAdmin = () => {
+    clearAdminSession();
+    setAdminSession(null);
+    setAdminPanelOpen(false);
+    handleLogout();
+    showToast('🔒 Master Admin logged out safely.');
   };
 
   // Game winnings / losses update with Persistent Storage synchronization
@@ -243,8 +291,19 @@ export default function App() {
     };
     setTransactions((prev) => [newTx, ...prev]);
 
+    // Record into Admin Panel's withdrawal requests database
+    submitWithdrawalRequest({
+      userId: user.emailOrPhone || 'user_' + Date.now(),
+      userName: user.name || user.username || 'Casino Player',
+      userEmail: user.emailOrPhone || 'player@clipbetx.io',
+      amount: amount,
+      network: network || 'TRC20',
+      trc20Address: toAddress,
+      adminNotes: 'Submitted via TRC-20 Cashier',
+    });
+
     triggerTelegramHaptic('medium');
-    showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT broadcast to Tron network!`);
+    showToast(`🚀 Withdrawal of $${amount.toFixed(2)} USDT recorded & queued for Admin review!`);
     return true;
   };
 
@@ -318,6 +377,8 @@ export default function App() {
       {/* Top Fixed Header */}
       <Header
         user={user}
+        isAdmin={!!adminSession || user.isAdmin}
+        onOpenAdmin={() => setAdminPanelOpen(true)}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
         onNavigateHome={() => {
@@ -447,6 +508,8 @@ export default function App() {
       <ProfileModal
         isOpen={profileModalOpen}
         user={user}
+        isAdmin={!!adminSession || user.isAdmin}
+        onOpenAdmin={() => setAdminPanelOpen(true)}
         onClose={() => setProfileModalOpen(false)}
         onLogout={handleLogout}
         onResetBalance={handleResetBalance}
@@ -459,6 +522,14 @@ export default function App() {
           setProfileModalOpen(false);
           setComplianceModalOpen(true);
         }}
+      />
+
+      {/* Super Admin Control Panel Modal (Restricted & Secure) */}
+      <AdminPanelModal
+        isOpen={adminPanelOpen}
+        onClose={() => setAdminPanelOpen(false)}
+        adminSession={adminSession}
+        onLogoutAdmin={handleLogoutAdmin}
       />
 
       {/* International Jurisdiction & Legal Compliance Modal */}

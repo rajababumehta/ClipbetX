@@ -11,6 +11,8 @@ interface ProfileModalProps {
   onOpenAuth: () => void;
   onOpenDeposit: () => void;
   onOpenCompliance: () => void;
+  onOpenAdmin?: () => void;
+  isAdmin?: boolean;
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -22,10 +24,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onOpenAuth,
   onOpenDeposit,
   onOpenCompliance,
+  onOpenAdmin,
+  isAdmin,
 }) => {
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
+
+  const isUserAdmin = isAdmin || user.isAdmin || user.emailOrPhone?.toLowerCase() === 'clipxbet@gmail.com';
 
   const copyAddress = () => {
     if (user.trc20Address) {
@@ -162,6 +168,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </span>
               <ExternalLink className="w-3.5 h-3.5 text-gray-500" />
             </button>
+
+            {/* Master Admin Portal Access Button */}
+            {isUserAdmin && onOpenAdmin && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenAdmin();
+                }}
+                className="w-full p-3 rounded-xl bg-gradient-to-r from-emerald-950/60 to-cyan-950/60 border border-emerald-500/50 hover:border-emerald-400 text-left flex items-center justify-between text-xs text-emerald-300 font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.2)] cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Open Master Admin Dashboard</span>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
+                  MANAGE WITHDRAWALS
+                </span>
+              </button>
+            )}
 
             {/* Quick Actions */}
             <div className="space-y-2 pt-2">
