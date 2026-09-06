@@ -174,7 +174,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const registeredAcc = getRegisteredAccounts().find(a => a.identifier === result.profile?.emailOrPhone);
       setSuccessNotice(
         result.isNewAccount
-          ? `🚀 Telegram account auto-created! Welcome, ${result.profile.name}! (+$100 USDT bonus ready)`
+          ? `🚀 Telegram account auto-created! Welcome, ${result.profile.name}! Deposit USDT to play.`
           : `⚡ Telegram verified! Welcome back, ${result.profile.name}!`
       );
       setTimeout(() => {
@@ -300,7 +300,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span className="text-white">Auto Sign In with Telegram</span>
               </span>
               <span className="text-[10px] text-[#2AABEE] font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                <span>Free $100 Bonus</span>
+                <span>Web3 Instant</span>
                 <ArrowRight className="w-3 h-3" />
               </span>
             </button>
@@ -313,10 +313,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               <span className="flex items-center gap-1.5">
                 <span>⚡</span>
-                <span>1-Click Instant Demo Login</span>
+                <span>1-Click Instant Guest Sign In</span>
               </span>
               <span className="text-[10px] text-amber-400 font-mono group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                <span>$250 USDT VIP</span>
+                <span>Deposit to Play ($0.00)</span>
                 <ArrowRight className="w-3 h-3" />
               </span>
             </button>
@@ -446,8 +446,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between text-[11px] text-emerald-300">
-                  <span>🎁 Free Starter Bonus:</span>
-                  <span className="font-mono font-bold text-emerald-400">+$100.00 USDT Credited</span>
+                  <span>💎 Real Crypto Play:</span>
+                  <span className="font-mono font-bold text-emerald-400">Min. Deposit 1.00 USDT (TRC-20)</span>
                 </div>
 
                 <div className="flex items-start gap-2 pt-1">

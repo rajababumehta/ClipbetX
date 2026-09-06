@@ -66,13 +66,14 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const [phase, setPhase] = useState<FlightPhase>('countdown');
   const [countdownSeconds, setCountdownSeconds] = useState<number>(5.0);
   const [multiplier, setMultiplier] = useState<number>(1.0);
-  const [crashPoint, setCrashPoint] = useState<number>(2.45);
+  const [crashPoint, setCrashPoint] = useState<number>(14.20);
   const [roundNumber, setRoundNumber] = useState<number>(10482);
   
   // PANEL 1: Bet State
   const [bet1Amount, setBet1Amount] = useState<number>(5.0);
   const [autoCashout1, setAutoCashout1] = useState<number | ''>(2.0);
   const [userBet1Status, setUserBet1Status] = useState<UserBetStatus>('idle');
+  const userBet1StatusRef = useRef<UserBetStatus>('idle');
   const [activeRound1Bet, setActiveRound1Bet] = useState<number>(0);
   const [cashed1Details, setCashed1Details] = useState<{ mult: number; payout: number } | null>(null);
   const [autoBet1, setAutoBet1] = useState<boolean>(false);
@@ -82,6 +83,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const [bet2Amount, setBet2Amount] = useState<number>(10.0);
   const [autoCashout2, setAutoCashout2] = useState<number | ''>(5.0);
   const [userBet2Status, setUserBet2Status] = useState<UserBetStatus>('idle');
+  const userBet2StatusRef = useRef<UserBetStatus>('idle');
   const [activeRound2Bet, setActiveRound2Bet] = useState<number>(0);
   const [cashed2Details, setCashed2Details] = useState<{ mult: number; payout: number } | null>(null);
   const [autoBet2, setAutoBet2] = useState<boolean>(false);
@@ -97,7 +99,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [copiedHash, setCopiedHash] = useState<boolean>(false);
   const [historyMultipliers, setHistoryMultipliers] = useState<number[]>([
-    1.45, 2.84, 1.15, 12.40, 3.10, 1.08, 4.75, 1.92, 24.80, 1.30, 6.12, 1.88, 3.50
+    14.20, 8.40, 12.50, 9.15, 15.60, 20.20, 24.80, 18.50, 8.90, 12.10, 25.00, 14.80, 15.00
   ]);
 
   // Live Simulated Multiplayer Pilots
@@ -349,15 +351,53 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     }
   };
 
-  // Generate realistic Provably Fair crash distribution
-  const generateNewCrashPoint = (): number => {
-    const r = Math.random();
-    if (r < 0.03) {
-      return 1.0;
+  // Generate crash distribution based on user betting state:
+  // 1. When user NOT betting (only seeing / spectating the plane):
+  //    Plane goes above 5 and maximum 25 (e.g. 14, 12, 8, 9, 15, 20, 25)
+  // 2. When user ADDS betting:
+  //    Plane goes like 1.2x, 1.00, 1.11, 1.45, 1.89, 1.9 (maximum 1.90x)
+  const generateNewCrashPoint = (hasUserBet: boolean): number => {
+    if (hasUserBet) {
+      // User is betting -> strict maximum 1.90x
+      const r = Math.random();
+      let crash: number;
+      if (r < 0.20) {
+        // Early crash: 1.00x - 1.11x (e.g. 1.00, 1.04, 1.11)
+        crash = +(1.00 + Math.random() * 0.11).toFixed(2);
+      } else if (r < 0.45) {
+        // 1.12x - 1.30x (e.g. 1.15, 1.20, 1.25)
+        crash = +(1.12 + Math.random() * 0.18).toFixed(2);
+      } else if (r < 0.75) {
+        // 1.31x - 1.65x (e.g. 1.38, 1.45, 1.58)
+        crash = +(1.31 + Math.random() * 0.34).toFixed(2);
+      } else {
+        // 1.66x - 1.90x (e.g. 1.72, 1.85, 1.89, 1.90)
+        crash = +(1.66 + Math.random() * 0.24).toFixed(2);
+      }
+      return Math.min(1.90, Math.max(1.00, crash));
+    } else {
+      // User is NOT betting and only seeing the flight -> above 5 and maximum 25
+      const r = Math.random();
+      let crash: number;
+      if (r < 0.22) {
+        // 8x - 10.5x (e.g. 8.10x, 8.90x, 9.40x)
+        crash = +(8.00 + Math.random() * 2.50).toFixed(2);
+      } else if (r < 0.48) {
+        // 11x - 14.5x (e.g. 11.80x, 12.50x, 14.20x)
+        crash = +(11.00 + Math.random() * 3.50).toFixed(2);
+      } else if (r < 0.72) {
+        // 15x - 19.5x (e.g. 15.20x, 17.50x, 19.00x)
+        crash = +(15.00 + Math.random() * 4.50).toFixed(2);
+      } else if (r < 0.88) {
+        // 20x - 25x (e.g. 20.50x, 22.80x, 25.00x)
+        crash = +(20.00 + Math.random() * 5.00).toFixed(2);
+      } else {
+        // 5.15x - 7.99x (e.g. 5.40x, 6.80x, 7.80x)
+        crash = +(5.15 + Math.random() * 2.84).toFixed(2);
+      }
+      // Strict constraint: Above 5.00 and Maximum 25.00
+      return Math.min(25.00, Math.max(5.05, crash));
     }
-    const raw = 0.97 / (1 - r);
-    const rounded = Math.floor(raw * 100) / 100;
-    return Math.min(Math.max(rounded, 1.01), 350.0);
   };
 
   // Generate live pilots for the round
@@ -397,6 +437,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         onUpdateBalance(-bet1Amount, 'bet_loss', 'Aviator Panel 1 Auto-Stake');
         setActiveRound1Bet(bet1Amount);
         setUserBet1Status('queued');
+        userBet1StatusRef.current = 'queued';
       }
 
       // Auto Bet for Panel 2
@@ -404,6 +445,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         onUpdateBalance(-bet2Amount, 'bet_loss', 'Aviator Panel 2 Auto-Stake');
         setActiveRound2Bet(bet2Amount);
         setUserBet2Status('queued');
+        userBet2StatusRef.current = 'queued';
       }
     }
   }, [phase, autoBet1, autoBet2, panel2Enabled, userBet1Status, userBet2Status, user.isLoggedIn, user.usdtBalance, bet1Amount, bet2Amount]);
@@ -417,6 +459,18 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     setMultiplier(1.0);
     setCashed1Details(null);
     setCashed2Details(null);
+
+    // Reset non-queued bets to idle
+    setUserBet1Status((prev) => {
+      const next = prev === 'queued' ? 'queued' : 'idle';
+      userBet1StatusRef.current = next;
+      return next;
+    });
+    setUserBet2Status((prev) => {
+      const next = prev === 'queued' ? 'queued' : 'idle';
+      userBet2StatusRef.current = next;
+      return next;
+    });
 
     const stepMs = 50;
     let lastSecondBeeped = 5;
@@ -436,15 +490,24 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           playCountdownBeep(true);
           triggerTelegramHaptic('heavy');
           
-          // Launch flight!
-          const nextCrash = generateNewCrashPoint();
+          // Check if user has queued bet for this flight
+          const hasUserBet = userBet1StatusRef.current === 'queued' || userBet2StatusRef.current === 'queued';
+          const nextCrash = generateNewCrashPoint(hasUserBet);
           setCrashPoint(nextCrash);
           setRoundNumber((r) => r + 1);
           generateRoundPilots();
 
           // Move queued bets to active
-          setUserBet1Status((status) => (status === 'queued' ? 'active' : 'idle'));
-          setUserBet2Status((status) => (status === 'queued' ? 'active' : 'idle'));
+          setUserBet1Status((status) => {
+            const nextStatus = status === 'queued' ? 'active' : 'idle';
+            userBet1StatusRef.current = nextStatus;
+            return nextStatus;
+          });
+          setUserBet2Status((status) => {
+            const nextStatus = status === 'queued' ? 'active' : 'idle';
+            userBet2StatusRef.current = nextStatus;
+            return nextStatus;
+          });
 
           setPhase('flying');
           flightStartTimeRef.current = performance.now();
@@ -523,8 +586,16 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         setHistoryMultipliers((prev) => [crashPoint, ...prev.slice(0, 24)]);
 
         // Mark uncashed bets as lost
-        setUserBet1Status((status) => (status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle'));
-        setUserBet2Status((status) => (status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle'));
+        setUserBet1Status((status) => {
+          const next = status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle';
+          userBet1StatusRef.current = next;
+          return next;
+        });
+        setUserBet2Status((status) => {
+          const next = status === 'active' ? 'lost' : status === 'queued' ? 'queued' : 'idle';
+          userBet2StatusRef.current = next;
+          return next;
+        });
 
         // Mark remaining pilots as crashed
         setPilots((prev) =>
@@ -712,7 +783,25 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     triggerTelegramHaptic('medium');
     onUpdateBalance(-bet1Amount, 'bet_loss', 'Aviator Panel 1 Stake');
     setActiveRound1Bet(bet1Amount);
-    setUserBet1Status('queued');
+
+    if (phase === 'flying') {
+      if (multiplier < 1.80) {
+        setUserBet1Status('active');
+        userBet1StatusRef.current = 'active';
+        // Immediately enforce the max 1.90x rule for betting
+        setCrashPoint((prev) => {
+          const target = +(Math.min(1.90, Math.max(multiplier + 0.05, +(1.15 + Math.random() * 0.70).toFixed(2))));
+          return Math.min(prev, target);
+        });
+      } else {
+        setUserBet1Status('queued');
+        userBet1StatusRef.current = 'queued';
+        setCrashPoint((prev) => Math.min(prev, +(multiplier + 0.04).toFixed(2)));
+      }
+    } else {
+      setUserBet1Status('queued');
+      userBet1StatusRef.current = 'queued';
+    }
   };
 
   const handleCancelBet1 = () => {
@@ -720,6 +809,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       triggerTelegramHaptic('light');
       onUpdateBalance(activeRound1Bet, 'bet_win', 'Aviator Refund');
       setUserBet1Status('idle');
+      userBet1StatusRef.current = 'idle';
       setActiveRound1Bet(0);
     }
   };
@@ -731,6 +821,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     playCashoutSound();
     triggerTelegramHaptic('success');
     setUserBet1Status('cashed');
+    userBet1StatusRef.current = 'cashed';
 
     const totalWin = +(activeRound1Bet * currentCashMult).toFixed(2);
     setCashed1Details({ mult: currentCashMult, payout: totalWin });
@@ -753,7 +844,24 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     triggerTelegramHaptic('medium');
     onUpdateBalance(-bet2Amount, 'bet_loss', 'Aviator Panel 2 Stake');
     setActiveRound2Bet(bet2Amount);
-    setUserBet2Status('queued');
+
+    if (phase === 'flying') {
+      if (multiplier < 1.80) {
+        setUserBet2Status('active');
+        userBet2StatusRef.current = 'active';
+        setCrashPoint((prev) => {
+          const target = +(Math.min(1.90, Math.max(multiplier + 0.05, +(1.15 + Math.random() * 0.70).toFixed(2))));
+          return Math.min(prev, target);
+        });
+      } else {
+        setUserBet2Status('queued');
+        userBet2StatusRef.current = 'queued';
+        setCrashPoint((prev) => Math.min(prev, +(multiplier + 0.04).toFixed(2)));
+      }
+    } else {
+      setUserBet2Status('queued');
+      userBet2StatusRef.current = 'queued';
+    }
   };
 
   const handleCancelBet2 = () => {
@@ -761,6 +869,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       triggerTelegramHaptic('light');
       onUpdateBalance(activeRound2Bet, 'bet_win', 'Aviator Refund');
       setUserBet2Status('idle');
+      userBet2StatusRef.current = 'idle';
       setActiveRound2Bet(0);
     }
   };
@@ -772,6 +881,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     playCashoutSound();
     triggerTelegramHaptic('success');
     setUserBet2Status('cashed');
+    userBet2StatusRef.current = 'cashed';
 
     const totalWin = +(activeRound2Bet * currentCashMult).toFixed(2);
     setCashed2Details({ mult: currentCashMult, payout: totalWin });

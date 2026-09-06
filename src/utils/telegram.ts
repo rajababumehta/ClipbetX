@@ -280,7 +280,7 @@ export function autoLoginOrCreateTelegramAccount(
     username: username,
     password: `tg_auth_${telegramId}`, // Protected auto-generated hash
     name: fullName,
-    usdtBalance: 100.0, // Free $100 USDT Starter Balance for Telegram Pilot
+    usdtBalance: 0.0, // Zero practice balance - Real deposit required
     vipLevel: tgUser.is_premium ? 'Silver' : 'Bronze',
     vipProgress: tgUser.is_premium ? 40 : 15,
     trc20Address: defaultTrc20Address,
@@ -294,18 +294,7 @@ export function autoLoginOrCreateTelegramAccount(
     telegramUsername: tgUser.username,
     telegramPhotoUrl: tgUser.photo_url,
     isTelegramUser: true,
-    transactions: [
-      {
-        id: `tx_tg_welcome_${Date.now()}`,
-        type: 'bonus',
-        amount: 100.0,
-        currency: 'USDT',
-        network: 'TRC20',
-        status: 'completed',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        gameTitle: 'Telegram Mini App Welcome Bonus',
-      },
-    ],
+    transactions: [],
   };
 
   allAccounts.push(newTelegramAccount);

@@ -1,10 +1,23 @@
-import { RegisteredAccount, UserProfile, Transaction, WithdrawalRequest, AdminSession, CryptoNetwork } from '../types';
+import {
+  RegisteredAccount,
+  UserProfile,
+  Transaction,
+  WithdrawalRequest,
+  AdminSession,
+  CryptoNetwork,
+  DepositRecord,
+  PlatformSettings,
+  OnChainVerificationResult,
+} from '../types';
 
 const USERS_DB_KEY = 'clipbetx_users_database_v2';
 const ACTIVE_SESSION_KEY = 'clipbetx_active_session_v2';
 const WITHDRAWALS_KEY = 'clipbetx_withdrawals_queue_v1';
 const ADMIN_SESSION_KEY = 'clipbetx_admin_secure_session_v1';
 const TRANSACTIONS_KEY = 'clipbetx_transactions_history_v3';
+const PLATFORM_SETTINGS_KEY = 'clipbetx_platform_settings_v2';
+const DEPOSITS_KEY = 'clipbetx_deposits_records_v1';
+const REDEEMED_TX_KEY = 'clipbetx_redeemed_tx_v1';
 
 // Strict Admin Credentials
 export const ADMIN_CREDENTIALS = {
@@ -13,7 +26,16 @@ export const ADMIN_CREDENTIALS = {
   role: 'super_admin' as const,
 };
 
-const DEFAULT_TRC20_ADDRESS = 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H';
+export const DEFAULT_TRC20_ADDRESS = 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H';
+export const OFFICIAL_USDT_TRC20_CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  adminTrc20Address: DEFAULT_TRC20_ADDRESS,
+  minDepositUsdt: 1.0,
+  minWithdrawUsdt: 10.0,
+  autoApproveOnChainDeposit: true,
+  allowSimulatedDeposit: false,
+};
 
 const SEED_WITHDRAWALS: WithdrawalRequest[] = [
   {
@@ -63,30 +85,48 @@ const SEED_ACCOUNTS: RegisteredAccount[] = [
     username: 'demo_player',
     password: 'password123',
     name: 'Demo VIP Player',
-    usdtBalance: 250.0,
-    vipLevel: 'Gold',
-    vipProgress: 60,
+    usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
+    vipLevel: 'Bronze',
+    vipProgress: 0,
     trc20Address: DEFAULT_TRC20_ADDRESS,
-    bonusClaimed: true,
+    bonusClaimed: false,
     kycStatus: 'Verified (Global Tier 1)',
     countryCode: 'INT',
     countryName: 'International (Curacao #8048)',
     isAllowedJurisdiction: true,
     createdAt: new Date().toISOString(),
-    transactions: [
-      {
-        id: 'tx_seed_1',
-        type: 'deposit',
-        amount: 200.0,
-        currency: 'USDT',
-        network: 'TRC20',
-        status: 'completed',
-        timestamp: '10:15 AM',
-        txHash: '0x4f82...91ab',
-      },
-    ],
+    transactions: [],
   },
 ];
+
+// Sanitize accounts to ensure no free or legacy practice balances persist
+function sanitizeAccountsList(accounts: RegisteredAccount[]): RegisteredAccount[] {
+  let modified = false;
+  const cleaned = accounts.map((acc) => {
+    // If account has legacy practice balance ($100, $250) and no real on-chain deposit, reset to 0.00
+    const hasRealDeposit = acc.transactions?.some(
+      (tx) => tx.type === 'deposit' && tx.status === 'completed' && tx.id !== 'tx_seed_1'
+    );
+    if (!hasRealDeposit && (acc.usdtBalance === 100.0 || acc.usdtBalance === 250.0 || acc.usdtBalance === 50.0)) {
+      modified = true;
+      return {
+        ...acc,
+        usdtBalance: 0.0,
+        transactions: (acc.transactions || []).filter((tx) => tx.type !== 'bonus' && tx.id !== 'tx_seed_1'),
+      };
+    }
+    return acc;
+  });
+
+  if (modified) {
+    try {
+      localStorage.setItem(USERS_DB_KEY, JSON.stringify(cleaned));
+    } catch {
+      // safe
+    }
+  }
+  return cleaned;
+}
 
 // Get all registered users from storage
 export function getRegisteredAccounts(): RegisteredAccount[] {
@@ -101,7 +141,7 @@ export function getRegisteredAccounts(): RegisteredAccount[] {
       localStorage.setItem(USERS_DB_KEY, JSON.stringify(SEED_ACCOUNTS));
       return SEED_ACCOUNTS;
     }
-    return parsed;
+    return sanitizeAccountsList(parsed);
   } catch (err) {
     console.error('Failed to parse registered accounts:', err);
     return SEED_ACCOUNTS;
@@ -159,9 +199,9 @@ export function registerAccount(
     username: cleanUsername,
     password: password,
     name: cleanUsername.charAt(0).toUpperCase() + cleanUsername.slice(1),
-    usdtBalance: 100.0, // Initial practice/welcome balance
+    usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
     vipLevel: 'Bronze',
-    vipProgress: 10,
+    vipProgress: 0,
     trc20Address: DEFAULT_TRC20_ADDRESS,
     bonusClaimed: false,
     kycStatus: 'Verified (Global Tier 1)',
@@ -169,18 +209,7 @@ export function registerAccount(
     countryName: 'International (Curacao #8048)',
     isAllowedJurisdiction: true,
     createdAt: new Date().toISOString(),
-    transactions: [
-      {
-        id: 'tx_' + Date.now(),
-        type: 'bonus',
-        amount: 100.0,
-        currency: 'USDT',
-        network: 'TRC20',
-        status: 'completed',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        gameTitle: 'Welcome Starter Credit',
-      },
-    ],
+    transactions: [],
   };
 
   const users = getRegisteredAccounts();
@@ -225,6 +254,7 @@ export function authenticateAccount(
 export function saveActiveSession(account: RegisteredAccount): void {
   try {
     const sessionUser: UserProfile = {
+      id: account.id,
       isLoggedIn: true,
       emailOrPhone: account.identifier,
       username: account.username,
@@ -255,7 +285,19 @@ export function getActiveSession(): UserProfile | null {
   try {
     const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed: UserProfile = JSON.parse(raw);
+    // If user is not admin and has legacy practice balance with no real deposit, reset to 0.00
+    if (!parsed.isAdmin && (parsed.usdtBalance === 100.0 || parsed.usdtBalance === 250.0 || parsed.usdtBalance === 50.0)) {
+      const allAccounts = getRegisteredAccounts();
+      const matched = allAccounts.find(
+        (a) => a.identifier === parsed.emailOrPhone || (parsed.username && a.username === parsed.username)
+      );
+      if (!matched || matched.usdtBalance === 0) {
+        parsed.usdtBalance = 0.0;
+        localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(parsed));
+      }
+    }
+    return parsed;
   } catch (err) {
     console.error('Failed to get session:', err);
     return null;
@@ -369,18 +411,7 @@ export function clearAdminSession(): void {
 // TRANSACTION HISTORY PERSISTENCE & SYNC
 // ----------------------------------------------------
 
-export const DEFAULT_INITIAL_TRANSACTIONS: Transaction[] = [
-  {
-    id: 'tx_seed_1',
-    type: 'deposit',
-    amount: 100.0,
-    currency: 'USDT',
-    network: 'TRC20',
-    status: 'completed',
-    timestamp: 'Today',
-    txHash: '0x3a9b91c28f1104e7b889a77bc9910eaf381274619bfa11d0879c2331bfa82910c',
-  },
-];
+export const DEFAULT_INITIAL_TRANSACTIONS: Transaction[] = [];
 
 export function getUserTransactions(): Transaction[] {
   try {
@@ -393,7 +424,7 @@ export function getUserTransactions(): Transaction[] {
     if (!Array.isArray(parsed)) {
       return DEFAULT_INITIAL_TRANSACTIONS;
     }
-    return parsed;
+    return parsed.filter((tx) => tx.id !== 'tx_seed_1');
   } catch (err) {
     console.error('Failed to read transactions:', err);
     return DEFAULT_INITIAL_TRANSACTIONS;
@@ -592,3 +623,324 @@ export function deleteWithdrawalRequest(requestId: string): boolean {
   saveWithdrawalRequests(filtered);
   return true;
 }
+
+// ----------------------------------------------------
+// PLATFORM SETTINGS & TRC-20 RECEIVING VAULT
+// ----------------------------------------------------
+
+export function getPlatformSettings(): PlatformSettings {
+  try {
+    const raw = localStorage.getItem(PLATFORM_SETTINGS_KEY);
+    if (!raw) {
+      localStorage.setItem(PLATFORM_SETTINGS_KEY, JSON.stringify(DEFAULT_PLATFORM_SETTINGS));
+      return DEFAULT_PLATFORM_SETTINGS;
+    }
+    const parsed = JSON.parse(raw);
+    const settings: PlatformSettings = {
+      ...DEFAULT_PLATFORM_SETTINGS,
+      ...parsed,
+    };
+    // If set to old 5.0 default, migrate to requested 1.0 minimum
+    if (settings.minDepositUsdt === 5.0 || !settings.minDepositUsdt) {
+      settings.minDepositUsdt = 1.0;
+    }
+    return settings;
+  } catch (err) {
+    console.error('Failed to get platform settings:', err);
+    return DEFAULT_PLATFORM_SETTINGS;
+  }
+}
+
+export function savePlatformSettings(settings: PlatformSettings): void {
+  try {
+    localStorage.setItem(PLATFORM_SETTINGS_KEY, JSON.stringify(settings));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('clipbetx_settings_updated', { detail: settings }));
+    }
+  } catch (err) {
+    console.error('Failed to save platform settings:', err);
+  }
+}
+
+// ----------------------------------------------------
+// REDEEMED TX-HASH PREVENTION (ANTI-REPLAY ATTACK)
+// ----------------------------------------------------
+
+export function getRedeemedTxHashes(): string[] {
+  try {
+    const raw = localStorage.getItem(REDEEMED_TX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isTxHashRedeemed(txHash: string): boolean {
+  const clean = txHash.trim().toLowerCase();
+  const list = getRedeemedTxHashes();
+  return list.some((item) => item.toLowerCase() === clean);
+}
+
+export function markTxHashAsRedeemed(txHash: string): void {
+  const clean = txHash.trim().toLowerCase();
+  const list = getRedeemedTxHashes();
+  if (!list.includes(clean)) {
+    list.push(clean);
+    localStorage.setItem(REDEEMED_TX_KEY, JSON.stringify(list));
+  }
+}
+
+// ----------------------------------------------------
+// DEPOSIT RECORDS & AUDIT TRAIL
+// ----------------------------------------------------
+
+export function getDepositRecords(): DepositRecord[] {
+  try {
+    const raw = localStorage.getItem(DEPOSITS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDepositRecords(records: DepositRecord[]): void {
+  try {
+    localStorage.setItem(DEPOSITS_KEY, JSON.stringify(records));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('clipbetx_deposits_updated', { detail: records }));
+    }
+  } catch (err) {
+    console.error('Failed to save deposit records:', err);
+  }
+}
+
+export function recordDepositRequest(params: {
+  userId?: string;
+  userName?: string;
+  userEmail?: string;
+  txHash: string;
+  amount: number;
+  network?: CryptoNetwork;
+  status: 'completed' | 'pending' | 'rejected';
+  verifiedOnChain: boolean;
+  fromAddress?: string;
+  toAddress?: string;
+  adminNotes?: string;
+}): DepositRecord {
+  const newRecord: DepositRecord = {
+    id: 'dep_rec_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+    userId: params.userId || 'user_' + Date.now(),
+    userName: params.userName || 'Casino Player',
+    userEmail: params.userEmail || 'player@clipbetx.io',
+    txHash: params.txHash,
+    amount: params.amount,
+    network: params.network || 'TRC20',
+    status: params.status,
+    verifiedOnChain: params.verifiedOnChain,
+    requestedAt: new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }),
+    fromAddress: params.fromAddress,
+    toAddress: params.toAddress,
+    adminNotes: params.adminNotes,
+  };
+
+  const current = getDepositRecords();
+  saveDepositRecords([newRecord, ...current]);
+  return newRecord;
+}
+
+export function updateDepositRecordStatus(
+  id: string,
+  status: 'completed' | 'rejected',
+  adminNotes?: string
+): { success: boolean; record?: DepositRecord } {
+  const records = getDepositRecords();
+  const idx = records.findIndex((r) => r.id === id || r.txHash === id);
+  if (idx === -1) return { success: false };
+
+  records[idx].status = status;
+  records[idx].processedAt = new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+  if (adminNotes) records[idx].adminNotes = adminNotes;
+
+  saveDepositRecords(records);
+
+  // If approved manually by admin, credit user account
+  if (status === 'completed') {
+    const target = records[idx];
+    markTxHashAsRedeemed(target.txHash);
+
+    const users = getRegisteredAccounts();
+    const userIdx = users.findIndex(
+      (u) =>
+        u.id === target.userId ||
+        u.identifier.toLowerCase() === target.userEmail.toLowerCase() ||
+        u.name.toLowerCase() === target.userName.toLowerCase()
+    );
+
+    if (userIdx !== -1) {
+      users[userIdx].usdtBalance = +(users[userIdx].usdtBalance + target.amount).toFixed(2);
+      saveRegisteredAccounts(users);
+
+      const current = getActiveSession();
+      if (current && (current.emailOrPhone === users[userIdx].identifier || current.username === users[userIdx].username)) {
+        current.usdtBalance = +(current.usdtBalance + target.amount).toFixed(2);
+        syncUserProfile(current);
+      }
+    }
+  }
+
+  return { success: true, record: records[idx] };
+}
+
+// ----------------------------------------------------
+// REAL ON-CHAIN TRONSCAN / TRONGRID BLOCKCHAIN VERIFIER
+// ----------------------------------------------------
+
+export async function verifyTronTxOnChain(
+  rawTxHash: string,
+  targetAddressOverride?: string
+): Promise<OnChainVerificationResult> {
+  const settings = getPlatformSettings();
+  const targetAddress = (targetAddressOverride || settings.adminTrc20Address).trim();
+
+  // Clean the transaction hash (strip whitespace, 0x prefix if 66 chars)
+  let cleanHash = rawTxHash.trim();
+  if (cleanHash.startsWith('0x') && cleanHash.length === 66) {
+    cleanHash = cleanHash.substring(2);
+  }
+
+  // Basic format validation
+  if (!cleanHash || cleanHash.length < 50 || cleanHash.length > 70) {
+    return {
+      success: false,
+      verified: false,
+      error: 'Invalid TRON TxID format. A TRON transaction hash is 64 hexadecimal characters.',
+    };
+  }
+
+  // Check replay attack: has this TxID already been used?
+  if (isTxHashRedeemed(cleanHash)) {
+    return {
+      success: false,
+      verified: false,
+      error: 'This Transaction Hash (TxID) has already been redeemed and credited. Replay attacks are prohibited.',
+    };
+  }
+
+  try {
+    // 1. Primary Query: Official TronScan Open API
+    const tronScanUrl = `https://apilist.tronscanapi.com/api/transaction-info?hash=${encodeURIComponent(cleanHash)}`;
+    const tronScanResponse = await fetch(tronScanUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+
+    if (tronScanResponse.ok) {
+      const data = await tronScanResponse.json();
+
+      // Check if transaction was found
+      if (data && (data.contractRet || data.ret || data.trc20TransferInfo)) {
+        const contractSuccess =
+          data.contractRet === 'SUCCESS' ||
+          (Array.isArray(data.ret) && data.ret[0]?.contractRet === 'SUCCESS');
+
+        if (!contractSuccess) {
+          return {
+            success: false,
+            verified: false,
+            error: 'Transaction was found on TronScan, but execution status is not SUCCESS (reverted or failed).',
+          };
+        }
+
+        // Parse TRC-20 transfers
+        const transfers: any[] = Array.isArray(data.trc20TransferInfo) ? data.trc20TransferInfo : [];
+        if (transfers.length === 0) {
+          return {
+            success: false,
+            verified: false,
+            error: 'Transaction exists on TRON, but contains no TRC-20 token transfer events.',
+          };
+        }
+
+        // Look for transfer matching our target address and USDT contract
+        const validUsdtTransfer = transfers.find((t) => {
+          const isUsdtContract =
+            t.contract_address === OFFICIAL_USDT_TRC20_CONTRACT ||
+            (t.symbol && t.symbol.toUpperCase() === 'USDT');
+          const isToTarget =
+            t.to_address &&
+            t.to_address.toLowerCase() === targetAddress.toLowerCase();
+          return isUsdtContract && isToTarget;
+        });
+
+        if (validUsdtTransfer) {
+          const decimals = typeof validUsdtTransfer.decimals === 'number' ? validUsdtTransfer.decimals : 6;
+          const rawAmount = Number(validUsdtTransfer.amount_str || 0);
+          const realUsdtAmount = +(rawAmount / Math.pow(10, decimals)).toFixed(2);
+
+          const minRequired = settings.minDepositUsdt || 1.0;
+          if (realUsdtAmount < minRequired) {
+            return {
+              success: false,
+              verified: false,
+              error: `Detected USDT transfer amount ($${realUsdtAmount.toFixed(2)} USDT) is below the minimum required deposit of $${minRequired.toFixed(2)} USDT.`,
+            };
+          }
+
+          return {
+            success: true,
+            verified: true,
+            amount: realUsdtAmount,
+            fromAddress: validUsdtTransfer.from_address,
+            toAddress: validUsdtTransfer.to_address,
+            txHash: cleanHash,
+            blockTimestamp: data.timestamp || Date.now(),
+          };
+        } else {
+          // Transfer was found, but to another address or not USDT
+          const otherTo = transfers[0]?.to_address || 'unknown';
+          const tokenSymbol = transfers[0]?.symbol || 'Token';
+          return {
+            success: false,
+            verified: false,
+            error: `Transfer detected for ${tokenSymbol}, but recipient was "${otherTo}", NOT our platform deposit vault "${targetAddress}".`,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('TronScan query warning, trying TronGrid fallback:', err);
+  }
+
+  // 2. Secondary Fallback Query: TronGrid Public API
+  try {
+    const tronGridUrl = `https://api.trongrid.io/v1/transactions/${encodeURIComponent(cleanHash)}`;
+    const gridRes = await fetch(tronGridUrl);
+    if (gridRes.ok) {
+      const gridData = await gridRes.json();
+      if (gridData && gridData.data && gridData.data.length > 0) {
+        const tx = gridData.data[0];
+        const isSuccess = tx.ret && tx.ret[0]?.contractRet === 'SUCCESS';
+        if (!isSuccess) {
+          return {
+            success: false,
+            verified: false,
+            error: 'Transaction failed on TronGrid network.',
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('TronGrid query fallback warning:', err);
+  }
+
+  return {
+    success: false,
+    verified: false,
+    error: `Transaction not found or not yet confirmed on TRON blockchain. If you just sent it from Binance, OKX, or Trust Wallet, please wait 1-2 minutes for blockchain confirmations and try again.`,
+  };
+}
+

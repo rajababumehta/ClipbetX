@@ -191,11 +191,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Quick Actions */}
             <div className="space-y-2 pt-2">
               <button
-                onClick={onResetBalance}
-                className="w-full py-2.5 rounded-xl bg-[#1A1A1C] border border-gray-800 text-gray-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                onClick={() => {
+                  onClose();
+                  onOpenDeposit();
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-[#00e5ff] text-[#001018] text-xs font-black flex items-center justify-center gap-1.5 transition-all hover:brightness-110 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.2)]"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Practice Wallet ($100.00 USDT)</span>
+                <Wallet className="w-3.5 h-3.5" />
+                <span>Deposit USDT (TRC-20)</span>
               </button>
 
               <button

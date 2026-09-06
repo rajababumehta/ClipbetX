@@ -137,7 +137,7 @@ export const Hero: React.FC<HeroProps> = ({
                   className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>1. First Sign Up & Get $100</span>
+                  <span>1. First Sign Up & Deposit</span>
                 </button>
                 <button
                   id="hero-cta-login"

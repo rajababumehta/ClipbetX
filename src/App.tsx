@@ -81,7 +81,7 @@ export default function App() {
       if (authResult.success && authResult.profile) {
         setUser(authResult.profile);
         if (authResult.isNewAccount) {
-          showToast(`🚀 Telegram account created! Welcome ${authResult.profile.name} (+$100 USDT bonus ready)`);
+          showToast(`🚀 Telegram account created! Welcome ${authResult.profile.name}! Deposit USDT to play.`);
           triggerTelegramHaptic('success');
         } else {
           showToast(`⚡ Telegram Synced! Welcome back, ${authResult.profile.name}!`);
@@ -181,9 +181,9 @@ export default function App() {
         isLoggedIn: true,
         emailOrPhone: identifier,
         name: displayName,
-        usdtBalance: 100.0,
-        vipLevel: 'Silver',
-        vipProgress: 35,
+        usdtBalance: 0.0,
+        vipLevel: 'Bronze',
+        vipProgress: 0,
         trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
         bonusClaimed: false,
         kycStatus: 'Verified (Global Tier 1)',
@@ -193,7 +193,7 @@ export default function App() {
       };
       setUser(newProfile);
       syncUserProfile(newProfile);
-      showToast(`🎉 Signed in successfully! $100 USDT bonus ready.`);
+      showToast(`🎉 Signed in successfully! Deposit USDT to start playing.`);
     }
   };
 
@@ -304,12 +304,11 @@ export default function App() {
     return true;
   };
 
-  // Bonus Claim handler
-  const handleClaimBonus = (amount: number) => {
+  // Bonus Claim handler - activates 200% deposit match and opens deposit modal
+  const handleClaimBonus = () => {
     setUser((prev) => {
       const updated: UserProfile = {
         ...prev,
-        usdtBalance: +(prev.usdtBalance + amount).toFixed(2),
         bonusClaimed: true,
         vipLevel: 'Gold',
       };
@@ -317,33 +316,16 @@ export default function App() {
       return updated;
     });
 
-    const newTx: Transaction = {
-      id: 'tx_bonus_' + Date.now(),
-      type: 'bonus',
-      amount: amount,
-      currency: 'USDT',
-      network: 'TRC20',
-      status: 'completed',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      gameTitle: 'VIP Welcome Bonus',
-    };
-    setTransactions((prev) => [newTx, ...prev]);
-
+    setBonusModalOpen(false);
+    setDepositModalOpen(true);
     triggerTelegramHaptic('success');
-    showToast(`🎁 +$${amount.toFixed(2)} USDT Welcome Bonus Credited & Saved!`);
+    showToast(`🎁 200% Deposit Match activated! Deposit min $1.00 USDT to claim.`);
   };
 
-  // Reset practice wallet
+  // Directs player to deposit real USDT
   const handleResetBalance = () => {
-    setUser((prev) => {
-      const updated: UserProfile = {
-        ...prev,
-        usdtBalance: 100.0,
-      };
-      syncUserProfile(updated);
-      return updated;
-    });
-    showToast('Wallet reset to $100.00 USDT');
+    setProfileModalOpen(false);
+    setDepositModalOpen(true);
   };
 
   const handleNavTabChange = (tab: NavTab) => {
@@ -498,6 +480,10 @@ export default function App() {
         isOpen={bonusModalOpen}
         onClose={() => setBonusModalOpen(false)}
         onClaimBonus={handleClaimBonus}
+        onOpenDeposit={() => {
+          setBonusModalOpen(false);
+          setDepositModalOpen(true);
+        }}
         bonusClaimed={user.bonusClaimed}
       />
 

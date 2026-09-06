@@ -49,6 +49,7 @@ export interface Transaction {
 }
 
 export interface UserProfile {
+  id?: string;
   isLoggedIn: boolean;
   emailOrPhone?: string;
   username?: string;
@@ -117,3 +118,40 @@ export interface RegisteredAccount {
   telegramPhotoUrl?: string;
   isTelegramUser?: boolean;
 }
+
+export interface DepositRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  txHash: string;
+  amount: number;
+  network: CryptoNetwork;
+  status: 'completed' | 'pending' | 'rejected';
+  verifiedOnChain: boolean;
+  requestedAt: string;
+  processedAt?: string;
+  fromAddress?: string;
+  toAddress?: string;
+  adminNotes?: string;
+}
+
+export interface PlatformSettings {
+  adminTrc20Address: string;
+  minDepositUsdt: number;
+  minWithdrawUsdt: number;
+  autoApproveOnChainDeposit: boolean;
+  allowSimulatedDeposit: boolean;
+}
+
+export interface OnChainVerificationResult {
+  success: boolean;
+  verified: boolean;
+  amount?: number;
+  fromAddress?: string;
+  toAddress?: string;
+  txHash?: string;
+  error?: string;
+  blockTimestamp?: number;
+}
+

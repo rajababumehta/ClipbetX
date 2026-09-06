@@ -289,35 +289,48 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
     aviPointsRef.current = [{ x: 0, y: h - 10 }];
 
     // Multiplier crash generation based on user intent:
-    // 1. In Spectate / Watch mode: Flights fly high to exciting multipliers like 4.8x, 5.0x, 10x, 15x, 22x
-    // 2. In Bet mode: Flights encounter realistic challenging house odds like 1.05x, 1.20x, 2.12x, 1.00x, 3.12x
+    // 1. In Spectate / Watch mode (user not betting, only see plane):
+    //    Plane goes above 5 and maximum 25 (e.g. 14x, 12x, 8x, 9x, 15x, 20x, 25x)
+    // 2. In Bet mode (user adds betting):
+    //    Plane goes like 1.2x, 1.00, 1.11, 1.45, 1.89, 1.9 (maximum 1.90x)
     let crashThreshold: number;
     if (spectate) {
       const specRoll = Math.random();
-      if (specRoll < 0.25) {
-        crashThreshold = +(4.20 + Math.random() * 1.6).toFixed(2); // ~4.8x, 5.2x
-      } else if (specRoll < 0.60) {
-        crashThreshold = +(6.50 + Math.random() * 4.0).toFixed(2); // ~7.5x, 10x
-      } else if (specRoll < 0.85) {
-        crashThreshold = +(11.0 + Math.random() * 6.5).toFixed(2); // ~15x
+      if (specRoll < 0.22) {
+        // 8x - 10.5x (e.g. 8.10x, 8.90x, 9.40x)
+        crashThreshold = +(8.00 + Math.random() * 2.50).toFixed(2);
+      } else if (specRoll < 0.48) {
+        // 11x - 14.5x (e.g. 11.80x, 12.50x, 14.20x)
+        crashThreshold = +(11.00 + Math.random() * 3.50).toFixed(2);
+      } else if (specRoll < 0.72) {
+        // 15x - 19.5x (e.g. 15.20x, 17.50x, 19.00x)
+        crashThreshold = +(15.00 + Math.random() * 4.50).toFixed(2);
+      } else if (specRoll < 0.88) {
+        // 20x - 25x (e.g. 20.50x, 22.80x, 25.00x)
+        crashThreshold = +(20.00 + Math.random() * 5.00).toFixed(2);
       } else {
-        crashThreshold = +(18.0 + Math.random() * 14.0).toFixed(2); // ~25x+
+        // 5.15x - 7.99x (above 5.00)
+        crashThreshold = +(5.15 + Math.random() * 2.84).toFixed(2);
       }
+      // Strict constraint: Above 5.00 and Maximum 25.00
+      crashThreshold = Math.min(25.00, Math.max(5.05, crashThreshold));
     } else {
       const betRoll = Math.random();
-      if (betRoll < 0.25) {
-        // Instant / early crash 1.00x - 1.22x (e.g. 1.00x, 1.05x, 1.12x, 1.20x)
-        crashThreshold = +(1.00 + Math.random() * 0.22).toFixed(2);
-      } else if (betRoll < 0.60) {
-        // Low-medium crash 1.23x - 2.15x (e.g. 1.45x, 1.78x, 2.12x)
-        crashThreshold = +(1.23 + Math.random() * 0.92).toFixed(2);
-      } else if (betRoll < 0.88) {
-        // Medium-high crash 2.16x - 3.25x (e.g. 2.45x, 3.12x, 3.20x)
-        crashThreshold = +(2.16 + Math.random() * 1.09).toFixed(2);
+      if (betRoll < 0.20) {
+        // Instant / early crash 1.00x - 1.11x (e.g. 1.00, 1.05, 1.11)
+        crashThreshold = +(1.00 + Math.random() * 0.11).toFixed(2);
+      } else if (betRoll < 0.45) {
+        // 1.12x - 1.30x (e.g. 1.15, 1.20, 1.25)
+        crashThreshold = +(1.12 + Math.random() * 0.18).toFixed(2);
+      } else if (betRoll < 0.75) {
+        // 1.31x - 1.65x (e.g. 1.38, 1.45, 1.58)
+        crashThreshold = +(1.31 + Math.random() * 0.34).toFixed(2);
       } else {
-        // Occasional lucky run 3.30x - 6.50x
-        crashThreshold = +(3.30 + Math.random() * 3.20).toFixed(2);
+        // 1.66x - 1.90x (e.g. 1.72, 1.85, 1.89, 1.90)
+        crashThreshold = +(1.66 + Math.random() * 0.24).toFixed(2);
       }
+      // Strict constraint: Minimum 1.00 and Maximum 1.90
+      crashThreshold = Math.min(1.90, Math.max(1.00, crashThreshold));
     }
 
     aviCrashAtRef.current = crashThreshold;
@@ -1154,7 +1167,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
               className="px-7 py-3 rounded-2xl font-black text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_25px_rgba(0,229,255,0.4)] hover:brightness-110 active:scale-95 transition-all flex items-center gap-2"
             >
               <Sparkles className="w-4 h-4" />
-              <span>1. First Sign Up & Claim $100 Bonus</span>
+              <span>1. First Sign Up & Deposit USDT</span>
             </button>
           </div>
         )}
@@ -1384,7 +1397,7 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
                       onClick={() => startAviator(true)}
                       className="py-4 px-4 rounded-2xl font-black text-xs sm:text-sm bg-[#1a1a24] hover:bg-[#232330] border border-purple-500/40 text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.2)] active:scale-95 transition-all flex items-center justify-center gap-2"
                     >
-                      <span>👁️ WATCH FREE FLIGHT (5x - 15x)</span>
+                      <span>👁️ WATCH FREE FLIGHT (5x - 25x)</span>
                     </button>
                   </div>
                 ) : (

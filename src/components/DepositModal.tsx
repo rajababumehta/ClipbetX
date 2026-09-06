@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Wallet, 
@@ -13,10 +13,20 @@ import {
   ArrowUpRight,
   ExternalLink,
   Lock,
-  Clock
+  Clock,
+  AlertCircle,
+  CheckCircle2,
+  HelpCircle
 } from 'lucide-react';
 import { CRYPTO_NETWORKS_INFO } from '../data/games';
 import { CryptoNetwork, Transaction } from '../types';
+import {
+  getPlatformSettings,
+  verifyTronTxOnChain,
+  recordDepositRequest,
+  markTxHashAsRedeemed,
+  getActiveSession,
+} from '../utils/storage';
 
 interface DepositModalProps {
   isOpen: boolean;
@@ -45,6 +55,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const [pendingReviewNotice, setPendingReviewNotice] = useState<string | null>(null);
+  const [platformSettings, setPlatformSettings] = useState(getPlatformSettings());
 
   // Withdraw state
   const [withdrawAddress, setWithdrawAddress] = useState('');
@@ -52,42 +65,107 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
 
+  // Sync settings when updated in Admin Panel
+  useEffect(() => {
+    const handleSettingsUpdate = () => {
+      setPlatformSettings(getPlatformSettings());
+    };
+    window.addEventListener('clipbetx_settings_updated', handleSettingsUpdate);
+    window.addEventListener('storage', handleSettingsUpdate);
+    return () => {
+      window.removeEventListener('clipbetx_settings_updated', handleSettingsUpdate);
+      window.removeEventListener('storage', handleSettingsUpdate);
+    };
+  }, []);
+
   if (!isOpen) return null;
 
   const currentNetworkInfo = CRYPTO_NETWORKS_INFO.find((n) => n.network === selectedNetwork) || CRYPTO_NETWORKS_INFO[0];
-  const quickAmounts = [10, 25, 50, 100, 250, 500];
+  const activeDepositAddress = selectedNetwork === 'TRC20' ? platformSettings.adminTrc20Address : currentNetworkInfo.defaultAddress;
+  const quickAmounts = [1, 5, 10, 25, 50, 100];
 
   const handleCopy = () => {
-    navigator.clipboard?.writeText(currentNetworkInfo.defaultAddress);
+    navigator.clipboard?.writeText(activeDepositAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleDirectInstantDeposit = (amount: number) => {
-    const validAmount = Math.max(5, amount);
-    const generatedTx = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-    onDeposit(validAmount, selectedNetwork, generatedTx);
-    setSuccessNotice(`🎉 Successfully credited $${validAmount.toFixed(2)} USDT (${selectedNetwork})!`);
-    setTimeout(() => {
-      setSuccessNotice(null);
-      onClose();
-    }, 1400);
+  // Real on-chain verification handler
+  const handleVerifyOnChainDeposit = async () => {
+    setVerificationError(null);
+    setPendingReviewNotice(null);
+
+    const cleanTx = customTxHash.trim();
+    if (!cleanTx) {
+      setVerificationError('Please enter your TRON Transaction Hash (TxID) to verify on the blockchain.');
+      return;
+    }
+
+    setIsVerifying(true);
+    try {
+      const result = await verifyTronTxOnChain(cleanTx, activeDepositAddress);
+      setIsVerifying(false);
+
+      if (result.success && result.verified && typeof result.amount === 'number' && result.amount > 0) {
+        // Record and mark as redeemed to prevent replay
+        markTxHashAsRedeemed(result.txHash || cleanTx);
+        const userSession = getActiveSession();
+        recordDepositRequest({
+          userId: userSession?.id || 'player_' + Date.now(),
+          userName: userSession?.name || userSession?.username || 'Casino Player',
+          userEmail: userSession?.emailOrPhone || 'player@clipbetx.io',
+          txHash: result.txHash || cleanTx,
+          amount: result.amount,
+          network: selectedNetwork,
+          status: 'completed',
+          verifiedOnChain: true,
+          fromAddress: result.fromAddress,
+          toAddress: result.toAddress,
+          adminNotes: 'Auto-verified on TRON blockchain via TronScan',
+        });
+
+        onDeposit(result.amount, selectedNetwork, result.txHash || cleanTx);
+        setSuccessNotice(`🎉 Blockchain Verified! +$${result.amount.toFixed(2)} USDT (${selectedNetwork}) confirmed on TRON mainnet and credited!`);
+        setTimeout(() => {
+          setSuccessNotice(null);
+          onClose();
+        }, 2000);
+      } else {
+        // Verification failed - NO BALANCE IS ADDED!
+        setVerificationError(result.error || 'Payment not found on TRON blockchain. Balance was not added.');
+      }
+    } catch (err: any) {
+      setIsVerifying(false);
+      setVerificationError('Network error connecting to TRON blockchain API. Please try again or submit for manual review.');
+    }
   };
 
-  const handleVerifyDeposit = () => {
-    const validAmount = Math.max(5, depositAmount || 10);
-    setIsVerifying(true);
+  // Submit for Admin manual verification (if user exchange withdrawal is taking time)
+  const handleSubmitForAdminReview = () => {
+    const cleanTx = customTxHash.trim();
+    if (!cleanTx) {
+      setVerificationError('Please enter your TxID before submitting for review.');
+      return;
+    }
 
-    setTimeout(() => {
-      setIsVerifying(false);
-      const generatedTx = customTxHash.trim() || `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-      onDeposit(validAmount, selectedNetwork, generatedTx);
-      setSuccessNotice(`🎉 Successfully verified & credited $${validAmount.toFixed(2)} USDT via ${selectedNetwork} TronScan!`);
-      setTimeout(() => {
-        setSuccessNotice(null);
-        onClose();
-      }, 1500);
-    }, 1200);
+    const userSession = getActiveSession();
+    const minAllowed = platformSettings.minDepositUsdt || 1.0;
+    const estAmount = Math.max(minAllowed, depositAmount || minAllowed);
+
+    recordDepositRequest({
+      userId: userSession?.id || 'player_' + Date.now(),
+      userName: userSession?.name || userSession?.username || 'Casino Player',
+      userEmail: userSession?.emailOrPhone || 'player@clipbetx.io',
+      txHash: cleanTx,
+      amount: estAmount,
+      network: selectedNetwork,
+      status: 'pending',
+      verifiedOnChain: false,
+      adminNotes: 'Submitted for manual Admin verification (awaiting TronScan settlement)',
+    });
+
+    setPendingReviewNotice(`⏳ Your TxID has been queued for Super Admin review in the Master Admin Panel. Once verified on TronScan, your balance will be credited.`);
+    setVerificationError(null);
   };
 
   const handleExecuteWithdrawal = (e: React.FormEvent) => {
@@ -241,8 +319,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               {/* Scannable Dynamic QR Code */}
               <div className="relative p-2.5 bg-white rounded-2xl shadow-lg mb-3 flex flex-col items-center justify-center">
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(currentNetworkInfo.defaultAddress)}`}
-                  alt={`QR Code for ${currentNetworkInfo.defaultAddress}`}
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(activeDepositAddress)}`}
+                  alt={`QR Code for ${activeDepositAddress}`}
                   className="w-32 h-32 rounded-lg object-contain"
                   referrerPolicy="no-referrer"
                 />
@@ -251,110 +329,143 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 </span>
               </div>
 
-              <span className="text-[11px] text-gray-400 font-semibold mb-1">
-                Your Official Deposit Address ({selectedNetwork}):
-              </span>
+              <div className="w-full flex items-center justify-between mb-1">
+                <span className="text-[11px] text-gray-400 font-semibold">
+                  Platform Deposit Vault Address ({selectedNetwork}):
+                </span>
+                <span className="text-[9px] px-1.5 py-0.2 bg-emerald-500/20 text-emerald-300 rounded font-mono">
+                  Official Receiver
+                </span>
+              </div>
+
               <div className="w-full flex items-center justify-between bg-[#111113] border border-gray-800 rounded-xl px-3 py-2 text-xs font-mono text-emerald-400 mb-2 select-all">
-                <span className="truncate pr-2 font-bold">{currentNetworkInfo.defaultAddress}</span>
+                <span className="truncate pr-2 font-bold">{activeDepositAddress}</span>
                 <button
+                  type="button"
                   onClick={handleCopy}
-                  className="p-1.5 rounded-lg bg-[#1A1A1C] hover:bg-gray-800 text-gray-300 hover:text-white transition-colors flex items-center gap-1 flex-shrink-0"
+                  className="p-1.5 rounded-lg bg-[#1A1A1C] hover:bg-gray-800 text-gray-300 hover:text-white transition-colors flex items-center gap-1 flex-shrink-0 cursor-pointer"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span className="text-[10px]">{copied ? 'Copied!' : 'Copy'}</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 text-[10px] text-gray-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>Minimum Deposit: $5.00 USDT • 1 Tron Confirmation</span>
-              </div>
-            </div>
-
-            {/* Quick Amount Selector & Simulator */}
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                <label className="text-xs font-semibold text-gray-400">
-                  Select Deposit Amount (USDT):
-                </label>
-                <span className="text-[10px] text-emerald-400 font-bold">
-                  Instant Auto-Credit
+              <div className="w-full flex items-center justify-between text-[10px] text-gray-400">
+                <span className="flex items-center gap-1.5 text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  <span>Direct TRON Smart Contract</span>
                 </span>
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2.5">
-                {quickAmounts.map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => {
-                      setDepositAmount(amt);
-                    }}
-                    className={`py-2 rounded-xl text-xs font-bold transition-all border ${
-                      depositAmount === amt
-                        ? 'bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] border-transparent shadow-sm'
-                        : 'bg-[#161618] text-gray-300 border-gray-800 hover:bg-[#1A1A1C]'
-                    }`}
-                  >
-                    ${amt}
-                  </button>
-                ))}
-              </div>
-              <div className="relative mb-3">
-                <input
-                  type="number"
-                  min="5"
-                  max="50000"
-                  value={depositAmount || ''}
-                  onChange={(e) => setDepositAmount(parseFloat(e.target.value) || 0)}
-                  placeholder="50"
-                  className="w-full pl-10 pr-14 py-2.5 rounded-xl bg-[#161618] border border-gray-800 text-base font-black text-white focus:outline-none focus:border-emerald-400"
-                />
-                <span className="absolute left-3.5 top-3 text-xs font-bold text-gray-500">$</span>
-                <span className="absolute right-3.5 top-3 text-xs font-bold text-emerald-400">USDT</span>
-              </div>
-
-              {/* Instant 1-Click Top-Up Helpers */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-3 no-scrollbar">
-                <span className="text-[10px] text-gray-500 font-bold flex-shrink-0">1-Click:</span>
-                {[25, 50, 100, 250, 500].map((quick) => (
-                  <button
-                    key={quick}
-                    type="button"
-                    onClick={() => handleDirectInstantDeposit(quick)}
-                    title={`Instant deposit +$${quick} USDT`}
-                    className="px-2 py-1 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold hover:bg-emerald-900/60 transition-colors flex-shrink-0 active:scale-95"
-                  >
-                    +${quick} Instant
-                  </button>
-                ))}
+                <span>Min: ${(platformSettings.minDepositUsdt || 1.0).toFixed(2)} USDT • 1 Confirmation</span>
               </div>
             </div>
 
-            {/* Optional Tx Hash or Direct Verification */}
+            {/* How It Works Guide */}
+            <div className="p-3 rounded-xl bg-[#141418] border border-gray-800 text-left space-y-1.5">
+              <span className="text-[11px] font-bold text-gray-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#00e5ff]" />
+                <span>How Real TRC-20 Blockchain Verification Works:</span>
+              </span>
+              <ol className="text-[10px] text-gray-400 space-y-1 list-decimal list-inside font-mono">
+                <li>Send USDT (TRC-20) from Binance, OKX, Trust Wallet or TronLink to the address above.</li>
+                <li>Copy the 64-character <span className="text-gray-200 font-bold">Transaction Hash (TxID)</span> from your wallet.</li>
+                <li>Paste the TxID below and click <span className="text-emerald-400 font-bold">Verify & Credit Payment</span>. Our API checks the TRON blockchain and credits your balance automatically!</li>
+              </ol>
+            </div>
+
+            {/* TxID Input Section */}
             <div className="space-y-2">
+              <div className="flex justify-between items-center">
+                <label className="text-xs font-bold text-gray-300 flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                  <span>TRON Transaction Hash (TxID):</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const text = await navigator.clipboard.readText();
+                      if (text) setCustomTxHash(text.trim());
+                    } catch {
+                      // ignore clipboard read permission error
+                    }
+                  }}
+                  className="text-[10px] text-[#00e5ff] hover:underline cursor-pointer font-mono"
+                >
+                  Paste from Clipboard
+                </button>
+              </div>
+
+              <div className="relative">
+                <input
+                  type="text"
+                  value={customTxHash}
+                  onChange={(e) => {
+                    setCustomTxHash(e.target.value);
+                    setVerificationError(null);
+                  }}
+                  placeholder="Paste 64-character TRON TxID (e.g. 6e7277044f71a9...)"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#161618] border border-gray-700 focus:border-[#00e5ff] text-xs font-mono text-white placeholder:text-gray-600 focus:outline-none"
+                />
+              </div>
+
+              {/* Verification Error Notice */}
+              {verificationError && (
+                <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/50 text-red-300 text-xs space-y-2 animate-fade-down">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-red-200">Blockchain Check Failed:</span>
+                      <p className="text-[11px] mt-0.5 text-red-300/90">{verificationError}</p>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-red-500/30 flex items-center justify-between text-[10px]">
+                    <span className="text-gray-400">Exchange withdrawal delayed?</span>
+                    <button
+                      type="button"
+                      onClick={handleSubmitForAdminReview}
+                      className="px-2.5 py-1 rounded bg-red-900/60 hover:bg-red-800 text-red-200 font-bold cursor-pointer transition-colors"
+                    >
+                      Submit for Admin Review
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Pending Review Notice */}
+              {pendingReviewNotice && (
+                <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 text-amber-300 text-xs flex items-start gap-2 animate-fade-down">
+                  <Clock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-amber-200">Queued in Admin Panel:</span>
+                    <p className="text-[11px] mt-0.5 text-amber-300/90">{pendingReviewNotice}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Action Button */}
               <button
                 type="button"
-                onClick={handleVerifyDeposit}
-                disabled={isVerifying}
-                className="w-full py-3.5 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                onClick={handleVerifyOnChainDeposit}
+                disabled={isVerifying || !customTxHash.trim()}
+                className="w-full py-3.5 rounded-xl font-bold text-sm bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isVerifying ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin text-[#001018]" />
-                    <span>Scanning {selectedNetwork} Blockchain...</span>
+                    <span>Querying TRON Mainnet & Verifying On-Chain...</span>
                   </>
                 ) : (
                   <>
-                    <Zap className="w-4 h-4 fill-current" />
-                    <span>Confirm & Credit ${depositAmount.toFixed(2)} USDT Now</span>
+                    <ShieldCheck className="w-4 h-4 fill-current" />
+                    <span>Verify & Credit Real Payment (TronScan)</span>
                   </>
                 )}
               </button>
             </div>
 
-            <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-500">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Direct TRC-20 Smart Contract & Instant Auto-Credit</span>
+            <div className="flex items-center justify-center gap-2 text-[10px] text-gray-500 font-mono">
+              <Lock className="w-3 h-3 text-emerald-400" />
+              <span>Real Blockchain Verification • Anti-Fraud Security Engine</span>
             </div>
           </div>
         )}

@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { WithdrawalRequest, RegisteredAccount, CryptoNetwork, AdminSession } from '../types';
+import {
+  WithdrawalRequest,
+  RegisteredAccount,
+  CryptoNetwork,
+  AdminSession,
+  DepositRecord,
+  PlatformSettings,
+  OnChainVerificationResult,
+} from '../types';
 import {
   X,
   ShieldCheck,
@@ -23,6 +31,11 @@ import {
   ArrowUpRight,
   QrCode,
   Sparkles,
+  Wallet,
+  Zap,
+  CheckCircle,
+  HelpCircle,
+  Save,
 } from 'lucide-react';
 import {
   getWithdrawalRequests,
@@ -30,6 +43,12 @@ import {
   deleteWithdrawalRequest,
   getRegisteredAccounts,
   clearAdminSession,
+  getPlatformSettings,
+  savePlatformSettings,
+  getDepositRecords,
+  updateDepositRecordStatus,
+  verifyTronTxOnChain,
+  DEFAULT_TRC20_ADDRESS,
 } from '../utils/storage';
 
 interface AdminPanelModalProps {
@@ -45,11 +64,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   adminSession,
   onLogoutAdmin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'withdrawals' | 'users' | 'security'>('withdrawals');
+  const [activeTab, setActiveTab] = useState<'withdrawals' | 'deposits' | 'users' | 'security'>('withdrawals');
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [deposits, setDeposits] = useState<DepositRecord[]>([]);
   const [users, setUsers] = useState<RegisteredAccount[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(getPlatformSettings());
+  const [adminAddressInput, setAdminAddressInput] = useState<string>(getPlatformSettings().adminTrc20Address);
+  const [minDepositInput, setMinDepositInput] = useState<number>(getPlatformSettings().minDepositUsdt || 1.0);
+  const [minWithdrawInput, setMinWithdrawInput] = useState<number>(getPlatformSettings().minWithdrawUsdt || 10.0);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
+  const [depositStatusFilter, setDepositStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<WithdrawalRequest | null>(null);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
@@ -57,11 +82,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [rejectReasonInput, setRejectReasonInput] = useState('Verification required');
   const [showQrAddress, setShowQrAddress] = useState<string | null>(null);
 
+  // Quick On-Chain Verifier state for Admin
+  const [adminVerifyInput, setAdminVerifyInput] = useState('');
+  const [adminVerifyResult, setAdminVerifyResult] = useState<OnChainVerificationResult | null>(null);
+  const [isAdminVerifying, setIsAdminVerifying] = useState(false);
+
   // Load data
   const loadData = () => {
     setWithdrawals(getWithdrawalRequests());
+    setDeposits(getDepositRecords());
     setUsers(getRegisteredAccounts());
+    const settings = getPlatformSettings();
+    setPlatformSettings(settings);
+    setAdminAddressInput(settings.adminTrc20Address);
+    setMinDepositInput(settings.minDepositUsdt || 1.0);
+    setMinWithdrawInput(settings.minWithdrawUsdt || 10.0);
   };
+
 
   useEffect(() => {
     if (isOpen) {
@@ -87,6 +124,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     };
   }, [withdrawals, users]);
 
+  const depositStats = useMemo(() => {
+    const pending = deposits.filter((d) => d.status === 'pending');
+    const completed = deposits.filter((d) => d.status === 'completed');
+    const totalPendingAmount = pending.reduce((acc, curr) => acc + curr.amount, 0);
+    const totalCompletedAmount = completed.reduce((acc, curr) => acc + curr.amount, 0);
+    return {
+      pendingCount: pending.length,
+      totalPendingAmount,
+      completedCount: completed.length,
+      totalCompletedAmount,
+    };
+  }, [deposits]);
+
   // Filtered withdrawals
   const filteredWithdrawals = useMemo(() => {
     return withdrawals.filter((w) => {
@@ -104,11 +154,112 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     });
   }, [withdrawals, statusFilter, searchQuery]);
 
+  // Filtered deposits
+  const filteredDeposits = useMemo(() => {
+    return deposits.filter((d) => {
+      const matchStatus = depositStatusFilter === 'all' || d.status === depositStatusFilter;
+      const query = searchQuery.toLowerCase().trim();
+      const matchQuery =
+        !query ||
+        d.userName.toLowerCase().includes(query) ||
+        d.userEmail.toLowerCase().includes(query) ||
+        d.txHash.toLowerCase().includes(query) ||
+        (d.fromAddress && d.fromAddress.toLowerCase().includes(query)) ||
+        (d.toAddress && d.toAddress.toLowerCase().includes(query));
+
+      return matchStatus && matchQuery;
+    });
+  }, [deposits, depositStatusFilter, searchQuery]);
+
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedAddress(text);
     setTimeout(() => setCopiedAddress(null), 2000);
   };
+
+  const handleSaveAdminAddress = () => {
+    const clean = adminAddressInput.trim();
+    if (!clean || !clean.startsWith('T') || clean.length < 30) {
+      setActionSuccessMsg('⚠️ Please enter a valid TRON TRC-20 wallet address starting with "T" (minimum 30 characters).');
+      setTimeout(() => setActionSuccessMsg(null), 4000);
+      return;
+    }
+    const cleanMinDeposit = Math.max(0.1, Number(minDepositInput) || 1.0);
+    const cleanMinWithdraw = Math.max(1.0, Number(minWithdrawInput) || 10.0);
+
+    savePlatformSettings({
+      ...platformSettings,
+      adminTrc20Address: clean,
+      minDepositUsdt: cleanMinDeposit,
+      minWithdrawUsdt: cleanMinWithdraw,
+    });
+    setPlatformSettings(getPlatformSettings());
+    setActionSuccessMsg(`✅ Platform settings saved! Receiving Vault: "${clean}", Minimum Deposit: $${cleanMinDeposit.toFixed(2)} USDT.`);
+    setTimeout(() => setActionSuccessMsg(null), 5000);
+  };
+
+  const handleAdminVerifyTxCheck = async () => {
+    const clean = adminVerifyInput.trim();
+    if (!clean) return;
+    setIsAdminVerifying(true);
+    setAdminVerifyResult(null);
+    try {
+      const res = await verifyTronTxOnChain(clean, platformSettings.adminTrc20Address);
+      setAdminVerifyResult(res);
+    } catch (err: any) {
+      setAdminVerifyResult({
+        success: false,
+        verified: false,
+        error: 'Error contacting TRON API: ' + (err?.message || 'Network timeout'),
+      });
+    } finally {
+      setIsAdminVerifying(false);
+    }
+  };
+
+  const handleApproveDeposit = (dep: DepositRecord) => {
+    const res = updateDepositRecordStatus(dep.id, 'completed', 'Approved manually by Super Admin');
+    if (res.success) {
+      setActionSuccessMsg(`✅ Deposit of $${dep.amount.toFixed(2)} USDT approved! Player ${dep.userName} account credited.`);
+      loadData();
+      setTimeout(() => setActionSuccessMsg(null), 4000);
+    }
+  };
+
+  const handleCheckOnChainAndApproveDeposit = async (dep: DepositRecord) => {
+    setIsAdminVerifying(true);
+    try {
+      const res = await verifyTronTxOnChain(dep.txHash, platformSettings.adminTrc20Address);
+      if (res.success && res.verified && typeof res.amount === 'number' && res.amount > 0) {
+        updateDepositRecordStatus(
+          dep.id,
+          'completed',
+          `Verified on TronScan: Confirmed ${res.amount.toFixed(2)} USDT transferred from ${res.fromAddress || 'external'}`
+        );
+        setActionSuccessMsg(`🎉 TronScan Confirmed! $${res.amount.toFixed(2)} USDT verified on-chain and player balance credited.`);
+        loadData();
+        setTimeout(() => setActionSuccessMsg(null), 4000);
+      } else {
+        setActionSuccessMsg(`⚠️ TronScan check failed: ${res.error || 'Payment not confirmed on TRON network'}`);
+        setTimeout(() => setActionSuccessMsg(null), 5000);
+      }
+    } catch (err: any) {
+      setActionSuccessMsg(`⚠️ TronScan API error: ${err?.message || 'Connection failed'}`);
+      setTimeout(() => setActionSuccessMsg(null), 5000);
+    } finally {
+      setIsAdminVerifying(false);
+    }
+  };
+
+  const handleRejectDeposit = (dep: DepositRecord) => {
+    const res = updateDepositRecordStatus(dep.id, 'rejected', 'Rejected by Super Admin: Unconfirmed TxID');
+    if (res.success) {
+      setActionSuccessMsg(`🚫 Deposit record ${dep.id} has been marked as rejected.`);
+      loadData();
+      setTimeout(() => setActionSuccessMsg(null), 4000);
+    }
+  };
+
 
   const handleApprove = (req: WithdrawalRequest) => {
     const generatedTx =
@@ -289,10 +440,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <DollarSign className="w-4 h-4" />
-            <span>Withdrawal Requests ({withdrawals.length})</span>
+            <span>Withdrawals ({withdrawals.length})</span>
             {stats.pendingCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black">
                 {stats.pendingCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('deposits')}
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+              activeTab === 'deposits'
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-gray-400 hover:text-white'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>Deposit Vault & TronScan ({deposits.length})</span>
+            {depositStats.pendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black">
+                {depositStats.pendingCount}
               </span>
             )}
           </button>
@@ -537,6 +705,361 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               )}
             </>
+          )}
+
+          {/* DEPOSIT VAULT & ON-CHAIN TAB */}
+          {activeTab === 'deposits' && (
+            <div className="space-y-4">
+              {/* 1. Master Receiving Vault Configuration */}
+              <div className="p-4 rounded-2xl bg-[#141418] border border-emerald-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Wallet className="w-4 h-4 text-emerald-400" />
+                      <h3 className="text-sm font-bold text-white">
+                        Your TRC-20 USDT Receiving Vault Address
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold">
+                        ACTIVE VAULT
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      All players send USDT (TRC-20) to this address. Funds land directly in your wallet on the TRON blockchain.
+                    </p>
+                  </div>
+
+                  <a
+                    href={`https://tronscan.org/#/address/${platformSettings.adminTrc20Address}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-[#1D1D24] hover:bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-colors flex-shrink-0"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Check Real Balance on TronScan ↗</span>
+                  </a>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      value={adminAddressInput}
+                      onChange={(e) => setAdminAddressInput(e.target.value)}
+                      placeholder="Enter your personal TRC-20 address (starts with T...)"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#0D0D10] border border-gray-700 text-xs font-mono text-emerald-300 focus:outline-none focus:border-emerald-400 select-all"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveAdminAddress}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-[#00e5ff] text-[#001018] text-xs font-black hover:brightness-110 flex items-center justify-center gap-1.5 transition-all cursor-pointer flex-shrink-0"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Save Settings</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(platformSettings.adminTrc20Address)}
+                    className="px-3 py-2.5 rounded-xl bg-[#1D1D24] hover:bg-gray-800 text-gray-300 text-xs font-bold flex items-center justify-center gap-1 transition-colors flex-shrink-0"
+                  >
+                    {copiedAddress === platformSettings.adminTrc20Address ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>{copiedAddress === platformSettings.adminTrc20Address ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {/* Minimum Limits Configuration */}
+                <div className="pt-2.5 border-t border-gray-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-gray-400 font-bold">Minimum Deposit Allowed:</span>
+                    <div className="relative flex items-center">
+                      <span className="absolute left-2.5 text-gray-500 font-bold">$</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        value={minDepositInput}
+                        onChange={(e) => setMinDepositInput(parseFloat(e.target.value) || 1)}
+                        className="w-24 pl-6 pr-2 py-1 rounded-lg bg-[#0D0D10] border border-gray-700 text-xs font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400"
+                      />
+                      <span className="ml-1.5 text-gray-400 font-mono">USDT</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-gray-500">Quick set:</span>
+                    {[1, 2, 5, 10].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => {
+                          setMinDepositInput(amt);
+                          savePlatformSettings({
+                            ...platformSettings,
+                            adminTrc20Address: adminAddressInput.trim() || platformSettings.adminTrc20Address,
+                            minDepositUsdt: amt,
+                          });
+                          setPlatformSettings(getPlatformSettings());
+                          setActionSuccessMsg(`✅ Minimum deposit set to $${amt}.00 USDT!`);
+                          setTimeout(() => setActionSuccessMsg(null), 3000);
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                          minDepositInput === amt
+                            ? 'bg-emerald-500 text-black'
+                            : 'bg-[#1D1D24] text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        ${amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Interactive Live On-Chain TxID Inspector */}
+              <div className="p-4 rounded-2xl bg-[#141418] border border-gray-800 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-[#00e5ff]" />
+                  <h4 className="text-sm font-bold text-white">
+                    Live TRON Blockchain TxID Inspector & Verifier
+                  </h4>
+                </div>
+                <p className="text-xs text-gray-400">
+                  Paste any user's 64-character Transaction Hash (TxID) to query TronScan live and verify if they actually transferred USDT to your vault.
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={adminVerifyInput}
+                    onChange={(e) => setAdminVerifyInput(e.target.value)}
+                    placeholder="Enter 64-character TRON TxID to inspect on-chain..."
+                    className="flex-1 px-3 py-2 rounded-xl bg-[#0D0D10] border border-gray-700 text-xs font-mono text-white focus:outline-none focus:border-[#00e5ff]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAdminVerifyTxCheck}
+                    disabled={isAdminVerifying || !adminVerifyInput.trim()}
+                    className="px-4 py-2 rounded-xl bg-[#00e5ff] text-[#001018] text-xs font-black hover:brightness-110 disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer flex-shrink-0"
+                  >
+                    {isAdminVerifying ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Querying TronScan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search className="w-3.5 h-3.5" />
+                        <span>Query Blockchain</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Verification result card */}
+                {adminVerifyResult && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs space-y-2 ${
+                      adminVerifyResult.verified
+                        ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300'
+                        : 'bg-red-950/40 border-red-500/50 text-red-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-bold">
+                      <span className="flex items-center gap-1.5">
+                        {adminVerifyResult.verified ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <AlertCircle className="w-4 h-4 text-red-400" />
+                        )}
+                        <span>{adminVerifyResult.verified ? 'GENUINE PAYMENT DETECTED' : 'CHECK FAILED / UNCONFIRMED'}</span>
+                      </span>
+                      {adminVerifyResult.amount && (
+                        <span className="text-base font-black font-mono text-emerald-400">
+                          +${adminVerifyResult.amount.toFixed(2)} USDT
+                        </span>
+                      )}
+                    </div>
+
+                    {adminVerifyResult.error && (
+                      <p className="text-[11px] text-red-300">{adminVerifyResult.error}</p>
+                    )}
+
+                    {adminVerifyResult.verified && (
+                      <div className="space-y-1 font-mono text-[11px] pt-2 border-t border-emerald-500/30">
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Sender Address:</span>
+                          <span className="text-white truncate max-w-[260px]">{adminVerifyResult.fromAddress}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Recipient (Your Vault):</span>
+                          <span className="text-emerald-400 truncate max-w-[260px]">{adminVerifyResult.toAddress}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">TronScan TxID:</span>
+                          <a
+                            href={`https://tronscan.org/#/transaction/${adminVerifyResult.txHash}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#00e5ff] hover:underline truncate max-w-[260px]"
+                          >
+                            {adminVerifyResult.txHash} ↗
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Deposit Audit Log & Submissions Queue */}
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                      Player Deposit Logs & Blockchain Settlement Queue
+                    </h4>
+                    {depositStats.pendingCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold font-mono">
+                        {depositStats.pendingCount} Pending Review
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {(['all', 'pending', 'completed', 'rejected'] as const).map((filter) => (
+                      <button
+                        key={filter}
+                        onClick={() => setDepositStatusFilter(filter)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition-colors ${
+                          depositStatusFilter === filter
+                            ? 'bg-emerald-500 text-black'
+                            : 'bg-[#18181E] text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {filter}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredDeposits.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-[#141418] border border-gray-800 text-center space-y-2">
+                    <ShieldCheck className="w-8 h-8 text-gray-600 mx-auto" />
+                    <p className="text-xs text-gray-400">No deposit records matching this filter.</p>
+                    <p className="text-[11px] text-gray-500">
+                      When players send USDT to your address and verify their TxID, records will appear here with full TronScan details.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredDeposits.map((dep) => (
+                      <div
+                        key={dep.id}
+                        className="p-3.5 rounded-xl bg-[#141418] border border-gray-800 hover:border-gray-700 transition-colors space-y-2"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono ${
+                                dep.status === 'completed'
+                                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                  : dep.status === 'pending'
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                  : 'bg-red-500/20 text-red-300 border border-red-500/30'
+                              }`}
+                            >
+                              {dep.status}
+                            </span>
+                            <span className="font-bold text-white text-xs">{dep.userName}</span>
+                            <span className="text-gray-500 text-[11px] font-mono">({dep.userEmail})</span>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <span className="text-base font-black font-mono text-emerald-400">
+                              +${dep.amount.toFixed(2)} USDT ({dep.network})
+                            </span>
+                            <span className="text-[10px] text-gray-500">{dep.requestedAt}</span>
+                          </div>
+                        </div>
+
+                        {/* TxID Bar */}
+                        <div className="p-2 rounded-lg bg-[#0E0E12] border border-gray-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs font-mono">
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="text-gray-400 text-[11px]">TxID:</span>
+                            <a
+                              href={`https://tronscan.org/#/transaction/${dep.txHash}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[#00e5ff] hover:underline truncate max-w-xs sm:max-w-md"
+                            >
+                              {dep.txHash} ↗
+                            </a>
+                          </div>
+
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            {dep.verifiedOnChain && (
+                              <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-bold px-1.5 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/30">
+                                <ShieldCheck className="w-3 h-3" />
+                                On-Chain Verified
+                              </span>
+                            )}
+                            <button
+                              onClick={() => handleCopy(dep.txHash)}
+                              className="text-[11px] text-gray-400 hover:text-white"
+                            >
+                              Copy TxID
+                            </button>
+                          </div>
+                        </div>
+
+                        {dep.adminNotes && (
+                          <div className="text-[11px] text-gray-400 flex items-center gap-1">
+                            <span className="text-gray-500">Note:</span>
+                            <span>{dep.adminNotes}</span>
+                          </div>
+                        )}
+
+                        {/* Action buttons for pending deposits */}
+                        {dep.status === 'pending' && (
+                          <div className="pt-2 border-t border-gray-800/80 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleCheckOnChainAndApproveDeposit(dep)}
+                              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-[#00e5ff] text-[#001018] text-xs font-black hover:brightness-110 flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Verify on TronScan & Credit</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleApproveDeposit(dep)}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Manual Approve</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRejectDeposit(dep)}
+                              className="px-3 py-1.5 rounded-xl bg-red-950/60 hover:bg-red-900 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
 
           {activeTab === 'users' && (
