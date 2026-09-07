@@ -261,14 +261,97 @@ class SoundFXEngine {
     } catch {}
   }
 
+  // Realistic Aircraft Fly-Away / Supersonic Zoom Whoosh
+  public playFlyAwayWhoosh() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(450, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 0.8);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.exponentialRampToValueAtTime(300, now + 0.8);
+      filter.Q.setValueAtTime(2.0, now);
+
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.9);
+    } catch {}
+  }
+
+  // Runway tire rumble / takeoff liftoff
+  public playTakeoffRoll() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const bufferSize = ctx.sampleRate * 0.4;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(240, now);
+      filter.frequency.exponentialRampToValueAtTime(90, now + 0.4);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now);
+    } catch {}
+  }
+
+  // Cockpit avionics warning / caution chime
+  public playCockpitAlert() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1046, now); // C6
+      osc.frequency.setValueAtTime(880, now + 0.08); // A5
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    } catch {}
+  }
+
   public updateJetPitch(multiplier: number) {
     if (!this.jetOsc || !this.jetFilter || !this.ctx) return;
     try {
       const now = this.ctx.currentTime;
-      const targetFreq = Math.min(750, 140 + (multiplier - 1) * 90);
-      const targetCutoff = Math.min(1800, 320 + (multiplier - 1) * 220);
-      this.jetOsc.frequency.setTargetAtTime(targetFreq, now, 0.1);
-      this.jetFilter.frequency.setTargetAtTime(targetCutoff, now, 0.1);
+      // Dual harmonic curve: low drone rises + turbine shriek increases
+      const targetFreq = Math.min(880, 130 + Math.pow(Math.max(1, multiplier) - 1, 0.75) * 85);
+      const targetCutoff = Math.min(2400, 300 + (multiplier - 1) * 260);
+      this.jetOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
+      this.jetFilter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
     } catch {}
   }
 

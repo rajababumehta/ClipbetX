@@ -25,13 +25,20 @@ import {
   Info,
   ZoomIn,
   ZoomOut,
-  Maximize2
+  Maximize2,
+  Eye,
+  Crosshair,
+  Compass,
+  Plane,
+  Video
 } from 'lucide-react';
 import { TopWinners } from './TopWinners';
 import { ProvablyFairModal } from './ProvablyFairModal';
 import { LiveGameChat } from './LiveGameChat';
 import { RoundDetailsModal } from './RoundDetailsModal';
 import { triggerTelegramHaptic, getTelegramWebApp } from '../utils/telegram';
+import { soundFX } from '../utils/soundFX';
+import { aviatorRenderer, AviatorViewMode } from '../utils/aviatorAircraftRenderer';
 
 interface AviatorPageProps {
   user: UserProfile;
@@ -104,6 +111,12 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
   // Live Simulated Multiplayer Pilots
   const [pilots, setPilots] = useState<PilotBet[]>([]);
+
+  // Advanced Realism States: Camera Perspectives, HUD Avionics & ATC Radio Comms
+  const [viewMode, setViewMode] = useState<AviatorViewMode>('side_chase');
+  const [hudEnabled, setHudEnabled] = useState<boolean>(true);
+  const [atcMessage, setAtcMessage] = useState<string>('TWR: AV-01 hold short runway 09R. Engines spooled.');
+  const [recentCashouts, setRecentCashouts] = useState<{ id: string; name: string; mult: number; win: number }[]>([]);
 
   // Zoom & Viewport Scaling State (Default zoomed out to 88% for full cockpit visibility)
   const [zoomPercent, setZoomPercent] = useState<number>(() => {
@@ -479,6 +492,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       setCountdownSeconds((prev) => {
         const next = +(prev - stepMs / 1000).toFixed(2);
         
+        setAtcMessage(`TWR: AV-01 hold short runway 09R. Next launch in ${Math.max(0, next).toFixed(1)}s.`);
+
         const currentSecInt = Math.ceil(next);
         if (currentSecInt < lastSecondBeeped && currentSecInt >= 1 && currentSecInt <= 3) {
           lastSecondBeeped = currentSecInt;
@@ -512,6 +527,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           setPhase('flying');
           flightStartTimeRef.current = performance.now();
           startEngineSound();
+          soundFX.playTakeoffRoll();
+          setAtcMessage('TWR: AV-01 cleared for takeoff runway 09R. Wind calm, rotation speed active.');
           return 0;
         }
         return next;
@@ -536,6 +553,19 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       setMultiplier(curMult);
 
       updateEngineSoundPitch(curMult);
+
+      // Dynamically update ATC radio comms
+      if (curMult < 1.35) {
+        setAtcMessage('TWR: AV-01 rotation speed reached. Positive rate, gear retraction confirmed.');
+      } else if (curMult < 2.5) {
+        setAtcMessage('DEP: Radar contact 124.85, climb unrestricted to Angels 14.');
+      } else if (curMult < 5.0) {
+        setAtcMessage('RADAR: Transonic transition @ Mach 1.05. Supersonic corridor open.');
+      } else if (curMult < 12.0) {
+        setAtcMessage('RADAR: Flight Level 450 cleared. Stratospheric air corridor established.');
+      } else {
+        setAtcMessage('CONTROL: Mach 2.8+ exospheric trajectory. Orbit boundary in sight.');
+      }
 
       // Auto cashout check for Panel 1
       if (
@@ -562,11 +592,17 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       setPilots((prev) =>
         prev.map((p) => {
           if (p.status === 'flying' && p.autoCashout && curMult >= p.autoCashout) {
+            const winVal = +(p.bet * p.autoCashout).toFixed(2);
+            // push live cashout toast
+            setRecentCashouts((r) => [
+              { id: p.id + '_' + Date.now(), name: p.name, mult: p.autoCashout!, win: winVal },
+              ...r.slice(0, 2)
+            ]);
             return {
               ...p,
               status: 'cashed',
               cashout: p.autoCashout,
-              win: +(p.bet * p.autoCashout).toFixed(2),
+              win: winVal,
             };
           }
           return p;
@@ -577,6 +613,8 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       if (curMult >= crashPoint) {
         stopEngineSound();
         playCrashSound();
+        soundFX.playFlyAwayWhoosh();
+        setAtcMessage(`RADAR ALERT: Target supersonic fly-away @ ${crashPoint.toFixed(2)}x. Tracking next launch.`);
         triggerTelegramHaptic('error');
         setMultiplier(crashPoint);
         setPhase('crashed');
@@ -623,7 +661,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   }, [phase, crashPoint, autoCashout1, autoCashout2, userBet1Status, userBet2Status, panel2Enabled]);
 
   // -------------------------------------------------------------
-  // CANVAS RENDERING (RADAR + TRAJECTORY + AIRPLANE + PARTICLES)
+  // CANVAS RENDERING (REAL AVIATION SIMULATOR + RUNWAY + JET + HUD)
   // -------------------------------------------------------------
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -636,58 +674,50 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
     const render = () => {
       const w = canvas.width;
       const h = canvas.height;
+      const time = performance.now() / 1000;
       ctx.clearRect(0, 0, w, h);
 
-      // 1. Radar Grid Background
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.07)';
-      ctx.lineWidth = 1;
-      const step = 38;
-      for (let x = 0; x < w; x += step) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, h);
-        ctx.stroke();
-      }
-      for (let y = 0; y < h; y += step) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
+      const safeMult = Math.max(1, Number.isFinite(multiplier) ? multiplier : 1);
 
-      // 2. Starfield & Particles (speed increases with multiplier)
-      if (starsRef.current) {
-        const speedBoost = phase === 'flying' ? Math.min(6, 1 + multiplier * 0.3) : 0.5;
-        starsRef.current.forEach((star) => {
-          star.x -= star.speed * speedBoost;
-          if (star.x < 0) {
-            star.x = w;
-            star.y = Math.random() * h;
-          }
-          ctx.fillStyle = phase === 'flying' ? 'rgba(0, 229, 255, 0.4)' : 'rgba(255, 255, 255, 0.2)';
+      // 1. Atmosphere (Tarmac Runway, Volumetric Clouds, Sunset Twilight & High-Altitude Starfield)
+      aviatorRenderer.drawAtmosphere(ctx, w, h, safeMult, phase, time);
+
+      // 2. Subtle Tactical Radar Grid
+      if (viewMode !== 'radar_tactical') {
+        ctx.strokeStyle = 'rgba(0, 229, 255, 0.05)';
+        ctx.lineWidth = 1;
+        const step = 38;
+        for (let x = 0; x < w; x += step) {
           ctx.beginPath();
-          ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
-          ctx.fill();
-        });
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = 0; y < h; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
       }
 
-      const startX = 40;
+      const startX = 45;
       const startY = h - 45;
 
       if (phase === 'flying' || phase === 'crashed') {
-        const safeMult = Math.max(1, Number.isFinite(multiplier) ? multiplier : 1);
         const progress = Math.max(0, Math.min(1, Math.log(safeMult) / Math.log(14)));
         const currentX = Number.isFinite(progress) ? startX + progress * (w - 110) : startX;
-        const currentY = Number.isFinite(progress) ? Math.max(25, startY - Math.pow(progress, 1.25) * (h - 90)) : startY;
+        const currentY = Number.isFinite(progress) ? Math.max(30, startY - Math.pow(progress, 1.22) * (h - 85)) : startY;
 
         // Area Gradient under trajectory
         const grad = ctx.createLinearGradient(0, startY, 0, Math.min(startY, currentY));
         if (phase === 'crashed') {
           grad.addColorStop(0, 'rgba(239, 68, 68, 0.01)');
-          grad.addColorStop(1, 'rgba(239, 68, 68, 0.28)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0.32)');
         } else {
-          grad.addColorStop(0, 'rgba(0, 229, 255, 0.01)');
-          grad.addColorStop(1, 'rgba(0, 229, 255, 0.25)');
+          grad.addColorStop(0, 'rgba(0, 229, 255, 0.02)');
+          grad.addColorStop(0.7, 'rgba(0, 229, 255, 0.16)');
+          grad.addColorStop(1, 'rgba(244, 63, 94, 0.28)');
         }
 
         ctx.beginPath();
@@ -704,60 +734,58 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
         ctx.quadraticCurveTo((startX + currentX) / 2, startY, currentX, currentY);
         ctx.lineWidth = 4;
         ctx.strokeStyle = phase === 'crashed' ? '#ef4444' : '#00e5ff';
-        ctx.shadowColor = phase === 'crashed' ? 'rgba(239, 68, 68, 0.9)' : 'rgba(0, 229, 255, 0.9)';
+        ctx.shadowColor = phase === 'crashed' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(0, 229, 255, 0.95)';
         ctx.shadowBlur = 18;
         ctx.stroke();
         ctx.shadowBlur = 0;
 
-        // Jet Engine Fire Exhaust Particles
-        if (phase === 'flying') {
-          ctx.save();
-          ctx.translate(currentX - 18, currentY + 4);
-          ctx.fillStyle = 'rgba(255, 100, 0, 0.8)';
-          ctx.beginPath();
-          ctx.arc(-Math.random() * 12, Math.random() * 4 - 2, 3 + Math.random() * 3, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
+        // Aerodynamic flight angle
+        const angle = -Math.PI / 8 - progress * 0.22;
 
-        // Airplane or Explosion at position
-        if (phase !== 'crashed') {
-          ctx.save();
-          ctx.translate(currentX, currentY);
-          const angle = -Math.PI / 8 - progress * 0.2;
-          ctx.rotate(angle);
-          ctx.font = '36px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.shadowColor = 'rgba(244, 63, 94, 0.9)';
-          ctx.shadowBlur = 20;
-          ctx.fillText('✈️', 0, 0);
-          ctx.restore();
-        } else {
-          // Explosion Graphic
-          ctx.save();
-          ctx.translate(currentX, currentY);
-          ctx.font = '34px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('💥', 0, 0);
-          ctx.restore();
-        }
+        // Realistic Aircraft Render (Body, Wings, Spinning Propeller Blur, Throttle Flame, Strobe Lights)
+        aviatorRenderer.drawRealisticAircraft(ctx, {
+          x: currentX,
+          y: currentY,
+          angle,
+          multiplier: safeMult,
+          phase,
+          time,
+          scale: 1.15
+        });
       } else if (phase === 'countdown') {
-        // Countdown state animated radar ring
+        // Countdown state animated radar acquisition ring
         ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(w / 2, h / 2, 70, 0, Math.PI * 2);
+        ctx.arc(w / 2, h / 2, 75, 0, Math.PI * 2);
         ctx.stroke();
 
         // Progress ring
         const pct = (5.0 - countdownSeconds) / 5.0;
         ctx.strokeStyle = '#00e5ff';
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 4.5;
+        ctx.shadowColor = '#00e5ff';
+        ctx.shadowBlur = 12;
         ctx.beginPath();
-        ctx.arc(w / 2, h / 2, 70, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.arc(w / 2, h / 2, 75, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
         ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Aircraft waiting on tarmac runway
+        aviatorRenderer.drawRealisticAircraft(ctx, {
+          x: startX + 15,
+          y: startY,
+          angle: -0.04,
+          multiplier: 1.0,
+          phase: 'countdown',
+          time,
+          scale: 1.05
+        });
+      }
+
+      // 3. Avionics HUD Overlay (Airspeed, Altitude, Artificial Horizon Pitch, Heading)
+      if (hudEnabled) {
+        aviatorRenderer.drawAvionicsHUD(ctx, w, h, safeMult, phase, viewMode);
       }
 
       animId = requestAnimationFrame(render);
@@ -765,7 +793,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
     render();
     return () => cancelAnimationFrame(animId);
-  }, [phase, multiplier, countdownSeconds]);
+  }, [phase, multiplier, countdownSeconds, hudEnabled, viewMode]);
 
   // -------------------------------------------------------------
   // PANEL 1: ACTIONS
@@ -1103,20 +1131,115 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
               )}
             </div>
 
-            {/* Top Left Live Status Pill */}
-            <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-gray-800 text-[11px] font-bold text-gray-300 flex items-center gap-1.5">
+            {/* Top Left Live Status & Camera View Mode Tabs */}
+            <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5">
+              <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-gray-800 text-[10px] sm:text-[11px] font-bold text-gray-300 flex items-center gap-1.5 shadow-lg">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                 <span>Round #{roundNumber}</span>
               </span>
+
+              {/* Real Aviator Camera Perspectives Switcher */}
+              <div className="flex items-center bg-black/70 backdrop-blur-md border border-gray-800 rounded-lg p-0.5 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('side_chase');
+                    triggerTelegramHaptic('selection');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    viewMode === 'side_chase'
+                      ? 'bg-[#00e5ff] text-black shadow-[0_0_8px_rgba(0,229,255,0.6)]'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Chase Cam (Classic 3D Aviator with Tarmac Runway)"
+                >
+                  <Plane className="w-2.5 h-2.5" />
+                  <span className="hidden sm:inline">Chase</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('cockpit_hud');
+                    triggerTelegramHaptic('selection');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    viewMode === 'cockpit_hud'
+                      ? 'bg-[#00e5ff] text-black shadow-[0_0_8px_rgba(0,229,255,0.6)]'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Cockpit HUD (Pilot Avionics & Horizon)"
+                >
+                  <Crosshair className="w-2.5 h-2.5" />
+                  <span className="hidden sm:inline">Cockpit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('radar_tactical');
+                    triggerTelegramHaptic('selection');
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    viewMode === 'radar_tactical'
+                      ? 'bg-emerald-400 text-black shadow-[0_0_8px_rgba(52,211,153,0.6)]'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                  title="Tactical Military Satellite Radar"
+                >
+                  <Radio className="w-2.5 h-2.5" />
+                  <span className="hidden sm:inline">Radar</span>
+                </button>
+              </div>
+
+              {/* HUD Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  setHudEnabled(!hudEnabled);
+                  triggerTelegramHaptic('selection');
+                }}
+                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all ${
+                  hudEnabled
+                    ? 'bg-black/70 border-[#00e5ff]/50 text-[#00e5ff]'
+                    : 'bg-black/50 border-gray-800 text-gray-500'
+                }`}
+                title="Toggle Avionics HUD Overlay"
+              >
+                HUD: {hudEnabled ? 'ON' : 'OFF'}
+              </button>
             </div>
 
-            {/* Top Right Pilots Online */}
-            <div className="absolute top-4 right-4 z-20">
-              <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-gray-800 text-[11px] font-mono font-bold text-[#00e5ff] flex items-center gap-1">
+            {/* Top Right Pilots Online & Live Cashout Popups */}
+            <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+              <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-gray-800 text-[10px] sm:text-[11px] font-mono font-bold text-[#00e5ff] flex items-center gap-1 shadow-lg pointer-events-auto">
                 <Flame className="w-3 h-3 text-[#ffd700]" />
-                <span>19,240 Pilots Online</span>
+                <span>19,240 Pilots</span>
               </span>
+
+              {/* Live Multiplayer Cashout Toast Badges */}
+              {recentCashouts.map((toast) => (
+                <div
+                  key={toast.id}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-950/85 backdrop-blur-md border border-emerald-500/50 text-[10px] font-mono font-bold text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.3)] animate-bounce"
+                >
+                  <span className="text-white font-sans mr-1">{toast.name}</span>
+                  <span>cashed @ {toast.mult.toFixed(2)}x</span>
+                  <span className="text-emerald-400 ml-1">(+${toast.win.toFixed(0)})</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Bottom Real-time ATC Radio Comms Bar */}
+            <div className="absolute bottom-2 inset-x-3 z-20 flex items-center justify-between px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md border border-gray-800/80 shadow-lg text-[10px] sm:text-[11px] font-mono">
+              <div className="flex items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00e5ff] animate-ping" />
+                <span className="text-[#00e5ff] font-bold shrink-0">ATC 124.85:</span>
+                <span className="text-gray-300 truncate">{atcMessage}</span>
+              </div>
+              <div className="hidden sm:flex items-center gap-2 shrink-0 text-gray-500 text-[10px]">
+                <span>RUNWAY 09R</span>
+                <span>•</span>
+                <span className="text-emerald-400 font-bold">AVIONICS ACTIVE</span>
+              </div>
             </div>
           </div>
 

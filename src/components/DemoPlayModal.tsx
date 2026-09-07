@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { GameItem } from '../types';
 import { soundFX } from '../utils/soundFX';
+import { aviatorRenderer } from '../utils/aviatorAircraftRenderer';
 import { 
   X, 
   Volume2, 
@@ -223,36 +224,30 @@ export const DemoPlayModal: React.FC<DemoPlayModalProps> = ({
         ctx.stroke();
         ctx.shadowBlur = 0;
 
-        // Draw Airplane or Explosion at tip
+        // Draw Authentic Aviator Aircraft or Explosion at tip
         if (aviRunning && !aviCrashed) {
-          ctx.save();
-          ctx.translate(lastPt.x, lastPt.y);
-          
-          // Calculate realistic pitch angle from trajectory
           const prevPt = pts[Math.max(0, pts.length - 4)];
           const angle = Math.atan2(lastPt.y - prevPt.y, lastPt.x - prevPt.x);
-          ctx.rotate(angle);
-
-          // Jet thruster exhaust flame & glow
-          ctx.fillStyle = aviIsSpectate ? 'rgba(168, 85, 247, 0.9)' : 'rgba(255, 165, 0, 0.9)';
-          ctx.beginPath();
-          ctx.arc(-16, 2 + (Math.random() * 3 - 1.5), 4 + Math.random() * 2, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(-14, 2, 2, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.font = '28px sans-serif';
-          ctx.fillText('✈️', -12, 10);
-          ctx.restore();
+          
+          aviatorRenderer.drawRealisticAircraft(ctx, {
+            x: lastPt.x,
+            y: lastPt.y,
+            angle,
+            multiplier: aviMulti,
+            phase: 'flying',
+            time: performance.now() / 1000,
+            scale: 0.95
+          });
         } else if (aviCrashed) {
-          ctx.save();
-          ctx.translate(lastPt.x, lastPt.y);
-          ctx.font = '32px serif';
-          ctx.fillText('💥', -16, 12);
-          ctx.restore();
+          aviatorRenderer.drawRealisticAircraft(ctx, {
+            x: lastPt.x,
+            y: lastPt.y,
+            angle: 0,
+            multiplier: aviMulti,
+            phase: 'crashed',
+            time: performance.now() / 1000,
+            scale: 1.0
+          });
         }
       }
 
