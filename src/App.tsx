@@ -466,6 +466,8 @@ export default function App() {
       <BottomNav
         activeTab={activeNavTab}
         onTabChange={handleNavTabChange}
+        isLoggedIn={user.isLoggedIn}
+        onOpenAuth={() => handleOpenAuth('register')}
       />
 
       {/* Login & Register Modal with Data Persistence */}

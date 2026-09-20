@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AuthMode, AdminSession, UserProfile } from '../types';
-import { X, CheckCircle2, UserPlus, ArrowRight, ShieldCheck, Lock, Sparkles, Trash2, AlertCircle } from 'lucide-react';
+import { X, CheckCircle2, UserPlus, ArrowRight, ShieldCheck, Lock, Sparkles, Trash2, AlertCircle, Copy, Check, HelpCircle, Gift } from 'lucide-react';
 import { GoogleGIcon } from './GoogleAuthButton';
 import {
   getDeviceGoogleAccounts,
@@ -31,6 +31,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onOpenCompliance,
   promptMessage,
 }) => {
+  const [currentMode, setCurrentMode] = useState<AuthMode>(initialMode);
   const [deviceAccounts, setDeviceAccounts] = useState<DeviceGoogleAccount[]>([]);
   const [isAddAccountMode, setIsAddAccountMode] = useState<boolean>(false);
   const [customEmail, setCustomEmail] = useState<string>('');
@@ -40,18 +41,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [activeAccountEmail, setActiveAccountEmail] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [copiedOrigin, setCopiedOrigin] = useState<boolean>(false);
+  const [showDevOriginGuide, setShowDevOriginGuide] = useState<boolean>(false);
   const gisContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleCopyOrigin = () => {
+    try {
+      navigator.clipboard.writeText(window.location.origin);
+      setCopiedOrigin(true);
+      setTimeout(() => setCopiedOrigin(false), 3000);
+    } catch {
+      // fallback
+    }
+  };
 
   // Load and refresh detected device Google accounts whenever modal opens
   useEffect(() => {
     if (isOpen) {
+      setCurrentMode(initialMode || 'register');
       setDeviceAccounts(getDeviceGoogleAccounts());
       setErrorMsg('');
       setSuccessNotice(null);
       setAuthenticating(false);
       setIsAddAccountMode(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialMode]);
 
   // Integrate Google Identity Services (GIS) safely using VITE_GOOGLE_CLIENT_ID
   useEffect(() => {
@@ -185,20 +199,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header - Official Google Identity Bar */}
-        <div className="bg-[#101012] px-5 sm:px-6 pt-5 pb-4 border-b border-gray-800 flex items-center justify-between">
+        <div className="bg-[#101012] px-5 sm:px-6 pt-5 pb-3.5 border-b border-gray-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center shadow-md shrink-0">
               <GoogleGIcon className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base font-black text-white">Google Sign Up & In</span>
+                <span className="text-sm sm:text-base font-black text-white">
+                  {currentMode === 'register' ? 'Sign Up with Google' : 'Sign In with Google'}
+                </span>
                 <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 font-bold border border-blue-500/30">
                   Verified Device
                 </span>
               </div>
               <p className="text-[11px] text-gray-400">
-                Continue to <span className="text-white font-bold">clipXbet aviator</span> with Google
+                Continue to <span className="text-white font-bold">clipXbet aviator</span>
               </p>
             </div>
           </div>
@@ -208,6 +224,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors disabled:opacity-40"
           >
             <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tab Switcher: Sign Up with Google vs Sign In with Google */}
+        <div className="grid grid-cols-2 p-1.5 bg-[#0e0e11] border-b border-gray-800 gap-1.5 text-xs">
+          <button
+            id="tab-auth-signup"
+            type="button"
+            onClick={() => {
+              setCurrentMode('register');
+              setErrorMsg('');
+            }}
+            className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              currentMode === 'register'
+                ? 'bg-gradient-to-r from-[#4285F4]/20 via-[#34A853]/20 to-[#4285F4]/20 border border-blue-500/70 text-white shadow-sm'
+                : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/40 border border-transparent'
+            }`}
+          >
+            <GoogleGIcon className="w-3.5 h-3.5" />
+            <span>Sign Up with Google</span>
+            <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-400 font-black border border-emerald-500/40">
+              +200%
+            </span>
+          </button>
+
+          <button
+            id="tab-auth-signin"
+            type="button"
+            onClick={() => {
+              setCurrentMode('login');
+              setErrorMsg('');
+            }}
+            className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              currentMode === 'login'
+                ? 'bg-[#222228] border border-blue-500/70 text-white shadow-sm'
+                : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/40 border border-transparent'
+            }`}
+          >
+            <GoogleGIcon className="w-3.5 h-3.5" />
+            <span>Sign In</span>
           </button>
         </div>
 
@@ -330,27 +386,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ) : (
             /* Primary Device Google Accounts List */
             <>
-              {/* Official Google Identity Services SDK Button (if Client ID is set) */}
-              {getGoogleClientId() && (
-                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-[#101012] border border-gray-800">
-                  <div className="text-xs font-semibold text-gray-300 mb-2.5">Official Google One-Tap & Sign-In:</div>
-                  <div ref={gisContainerRef} id="official-gis-button-slot" className="min-h-[44px] flex justify-center w-full" />
-                  <div className="flex items-center gap-2 w-full mt-3">
-                    <div className="h-px bg-gray-800 flex-1" />
-                    <span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">or choose device account</span>
-                    <div className="h-px bg-gray-800 flex-1" />
+              <div className="text-left">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <GoogleGIcon className="w-4 h-4" />
+                    <span>
+                      {currentMode === 'register' ? 'Sign Up with Google' : 'Sign In with Google'}
+                    </span>
+                  </h3>
+                  <span className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                    {currentMode === 'register' ? '1-Click Registration' : 'Instant 1-Click'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {currentMode === 'register'
+                    ? 'Select your verified Google account to register instantly & claim 200% match bonus:'
+                    : 'Click your verified Google account below to sign in immediately:'}
+                </p>
+              </div>
+
+              {/* Special Welcome Bonus Banner for Sign Up Mode */}
+              {currentMode === 'register' && (
+                <div className="p-3 rounded-xl bg-gradient-to-r from-emerald-500/15 via-[#00e5ff]/15 to-emerald-500/15 border border-emerald-500/30 flex items-center gap-2.5 text-xs text-emerald-300">
+                  <Gift className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="font-bold text-white block">New Player 200% Deposit Match</span>
+                    <span className="text-[11px] text-emerald-200">USDT TRC-20 wallet generated automatically upon Google signup.</span>
                   </div>
                 </div>
               )}
-
-              <div className="text-left">
-                <h3 className="text-base font-bold text-white">
-                  Google Accounts on this Device
-                </h3>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Click any verified Google account to sign in or sign up instantly.
-                </p>
-              </div>
 
               {/* Accounts List on Device */}
               <div className="space-y-2 pt-1">
@@ -358,14 +422,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div
                     key={acc.email}
                     onClick={() => handleSelectDeviceAccount(acc)}
-                    className="w-full p-3.5 rounded-xl bg-[#1f1f23] hover:bg-[#28282e] border border-gray-700/80 hover:border-blue-500/80 flex items-center justify-between text-left transition-all group active:scale-98 cursor-pointer shadow-sm"
+                    className="w-full p-3.5 rounded-xl bg-gradient-to-r from-[#1c2230] to-[#161b24] hover:from-[#232b3d] hover:to-[#1d2330] border border-blue-500/50 hover:border-blue-400 flex items-center justify-between text-left transition-all group active:scale-98 cursor-pointer shadow-[0_2px_10px_rgba(66,133,244,0.15)]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {acc.avatarUrl ? (
                         <img
                           src={acc.avatarUrl}
                           alt={acc.name}
-                          className="w-10 h-10 rounded-full object-cover border border-blue-500/40 shrink-0"
+                          className="w-10 h-10 rounded-full object-cover border border-blue-500/60 shrink-0"
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#4285F4] to-[#34A853] text-white font-bold text-base flex items-center justify-center shadow-md shrink-0">
@@ -383,7 +447,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-gray-400 font-mono truncate">
+                        <div className="text-xs text-blue-200/90 font-mono truncate">
                           {acc.email}
                         </div>
                       </div>
@@ -400,9 +464,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <div className="flex items-center gap-1 text-gray-400 group-hover:text-blue-400">
-                        <span className="text-[11px] font-bold hidden sm:inline">1-Click Sign In</span>
-                        <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 text-white font-bold text-xs shadow-sm group-hover:scale-105 transition-all">
+                        <span>{currentMode === 'register' ? 'Sign Up' : 'Sign In'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </div>
                     </div>
                   </div>
@@ -415,20 +479,87 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setIsAddAccountMode(true);
                     setErrorMsg('');
                   }}
-                  className="w-full p-3.5 rounded-xl bg-[#1a1a1e] hover:bg-[#222228] border border-dashed border-gray-700 hover:border-gray-500 flex items-center gap-3 text-left transition-colors cursor-pointer text-gray-300 hover:text-white"
+                  className="w-full p-3 rounded-xl bg-[#141418] hover:bg-[#1a1a20] border border-dashed border-gray-700 hover:border-gray-500 flex items-center gap-3 text-left transition-colors cursor-pointer text-gray-300 hover:text-white"
                 >
-                  <div className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center text-gray-400 shrink-0">
-                    <UserPlus className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center text-gray-400 shrink-0">
+                    <UserPlus className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-gray-200">Use another Google account</div>
-                    <div className="text-[11px] text-gray-400">Add or sign in with another Gmail / Workspace ID on this device</div>
+                    <div className="text-xs font-bold text-gray-200">
+                      {currentMode === 'register' ? 'Register with another Google account' : 'Use another Google account'}
+                    </div>
+                    <div className="text-[10px] text-gray-400">
+                      {currentMode === 'register' ? 'Sign up with any Gmail or Workspace address' : 'Add or sign in with another Gmail address'}
+                    </div>
                   </div>
                 </button>
               </div>
 
+              {/* Official Google Identity Services SDK Button (if Client ID is set) */}
+              {getGoogleClientId() && (
+                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-[#101012] border border-gray-800 mt-2">
+                  <div className="text-[11px] font-semibold text-gray-300 mb-2">Or Use Official Google Popup:</div>
+                  <div ref={gisContainerRef} id="official-gis-button-slot" className="min-h-[44px] flex justify-center w-full" />
+                </div>
+              )}
+
+              {/* Explanation of "Error 400: origin_mismatch" with Copy Origin Button */}
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-left">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>Seeing "Error 400: origin_mismatch"?</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDevOriginGuide((prev) => !prev)}
+                    className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                  >
+                    {showDevOriginGuide ? 'Hide details' : 'Why this happens?'}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-gray-300 mt-1 leading-relaxed">
+                  Google blocks popups if this site's URL is not registered in Google Cloud Console. You can <strong>sign in right away</strong> by clicking your account in the blue box above!
+                </p>
+
+                {showDevOriginGuide && (
+                  <div className="mt-2.5 pt-2 border-t border-amber-500/20 text-[11px] space-y-2">
+                    <div className="text-gray-300">
+                      <strong>How to authorize this domain in Google Cloud Console:</strong>
+                      <ol className="list-decimal list-inside text-gray-400 mt-1 space-y-1">
+                        <li>Open <span className="text-blue-400">console.cloud.google.com/apis/credentials</span></li>
+                        <li>Click your <strong>OAuth 2.0 Client ID</strong></li>
+                        <li>Under <strong>Authorized JavaScript origins</strong>, add this URL:</li>
+                      </ol>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/50 border border-gray-700 font-mono text-[11px] text-emerald-400 overflow-x-auto">
+                      <span className="truncate">{window.location.origin}</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyOrigin}
+                        className="flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-sans text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+                      >
+                        {copiedOrigin ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Origin</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Data & Security Notice */}
-              <div className="pt-2 border-t border-gray-800 text-[11px] text-gray-400 leading-relaxed flex items-start gap-2">
+              <div className="pt-1 text-[11px] text-gray-400 leading-relaxed flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
                   By signing in with Google, your account name, email, and avatar are securely synced. Your USDT TRC-20 wallet is automatically initialized and provably fair game histories are stored for this device.

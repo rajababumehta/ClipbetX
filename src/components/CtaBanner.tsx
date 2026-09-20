@@ -1,5 +1,6 @@
 import React from 'react';
 import { Gift, ArrowRight, Zap, ShieldCheck } from 'lucide-react';
+import { GoogleGIcon } from './GoogleAuthButton';
 
 interface CtaBannerProps {
   onOpenRegister: () => void;
@@ -25,28 +26,34 @@ export const CtaBanner: React.FC<CtaBannerProps> = ({ onOpenRegister, onOpenDepo
           Create your decentralized crypto betting account in 30 seconds. Deposit with <strong className="text-emerald-400">USDT (TRC-20)</strong> and claim your 200% match bonus up to $1,000 USDT.
         </p>
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-md mx-auto">
-          {onLaunchAviator ? (
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-lg mx-auto">
+          <button
+            id="cta-google-register-button"
+            onClick={onOpenRegister}
+            className="w-full sm:w-auto py-3.5 px-6 rounded-xl font-extrabold text-sm bg-white hover:bg-gray-100 text-[#3c4043] border border-[#dadce0] shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_4px_20px_rgba(66,133,244,0.35)] active:scale-95 transition-all inline-flex items-center justify-center gap-2.5 cursor-pointer"
+          >
+            <div className="w-5 h-5 flex items-center justify-center shrink-0">
+              <GoogleGIcon className="w-5 h-5" />
+            </div>
+            <span>Sign up with Google</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-black">
+              200% BONUS
+            </span>
+          </button>
+
+          {onLaunchAviator && (
             <button
               onClick={onLaunchAviator}
-              className="w-full sm:w-auto py-3.5 px-8 rounded-xl font-extrabold text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all inline-flex items-center justify-center gap-2"
+              className="w-full sm:w-auto py-3.5 px-6 rounded-xl font-extrabold text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>✈️ Play Aviator Crash</span>
               <ArrowRight className="w-4 h-4" />
             </button>
-          ) : (
-            <button
-              id="cta-register-button"
-              onClick={onOpenRegister}
-              className="w-full sm:w-auto py-3.5 px-8 rounded-xl font-extrabold text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all inline-flex items-center justify-center gap-2"
-            >
-              <span>Register in 30s</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
           )}
+
           <button
             onClick={onOpenDeposit}
-            className="w-full sm:w-auto py-3.5 px-6 rounded-xl font-bold text-sm bg-[#161618] border border-gray-700 text-gray-200 hover:text-white hover:border-gray-600 transition-all flex items-center justify-center gap-2"
+            className="w-full sm:w-auto py-3.5 px-6 rounded-xl font-bold text-sm bg-[#161618] border border-gray-700 text-gray-200 hover:text-white hover:border-gray-600 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Zap className="w-4 h-4 text-emerald-400" />
             <span>USDT Cashier</span>

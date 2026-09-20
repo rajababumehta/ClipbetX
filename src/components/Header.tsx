@@ -95,13 +95,28 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        {/* PROMINENT "Sign in with Google" Button (Requirement 2 & 5) for Non-Logged In Users */}
+        {/* PROMINENT "Sign Up with Google" & "Sign In" Buttons for Guests */}
         {!user.isLoggedIn ? (
-          <GoogleAuthButton
-            variant="prominent-header"
-            mode="login"
-            onClick={() => onOpenAuth('login')}
-          />
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              id="header-login-btn"
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold text-gray-300 hover:text-white hover:bg-gray-800/80 border border-transparent hover:border-gray-700 transition-all cursor-pointer"
+            >
+              Sign In
+            </button>
+            <button
+              id="header-google-signup-btn"
+              type="button"
+              onClick={() => onOpenAuth('register')}
+              className="group relative flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white hover:bg-gray-100 active:bg-gray-200 border border-[#dadce0] text-[#3c4043] font-bold text-xs sm:text-sm shadow-[0_1px_3px_rgba(0,0,0,0.18),0_1px_2px_rgba(0,0,0,0.24)] hover:shadow-[0_3px_10px_rgba(255,255,255,0.25)] active:scale-95 transition-all cursor-pointer select-none shrink-0"
+            >
+              <GoogleGIcon className="w-4 h-4 shrink-0 group-hover:scale-105 transition-transform" />
+              <span className="hidden sm:inline">Sign up with Google</span>
+              <span className="sm:hidden">Sign Up</span>
+            </button>
+          </div>
         ) : (
           /* LOGGED IN USER: Profile Picture + Name with Interactive Dropdown (Requirement 3) */
           <div className="relative" ref={dropdownRef}>
