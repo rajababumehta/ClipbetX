@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
 import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink, Send } from 'lucide-react';
+import { GoogleGIcon, GoogleAuthButton } from './GoogleAuthButton';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -69,11 +70,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="space-y-4">
             {/* User Info Card */}
             <div className="p-4 rounded-2xl bg-[#161618] border border-gray-800 flex items-center gap-3">
-              {user.telegramPhotoUrl ? (
+              {user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl ? (
                 <img
-                  src={user.telegramPhotoUrl}
+                  src={user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl}
                   alt={user.name}
-                  className="w-12 h-12 rounded-xl object-cover border border-[#2AABEE]/40 shadow-md"
+                  className={`w-12 h-12 rounded-xl object-cover border ${user.authProvider === 'google' ? 'border-blue-500/50' : user.isTelegramUser ? 'border-[#2AABEE]/40' : 'border-emerald-500/30'} shadow-md`}
                 />
               ) : (
                 <div className={`w-12 h-12 rounded-xl border ${user.isTelegramUser ? 'bg-[#2AABEE]/15 border-[#2AABEE]/40 text-[#2AABEE]' : 'bg-[#1A1A1C] border-emerald-500/30 text-emerald-400'} font-bold text-xl flex items-center justify-center shadow-md`}>
@@ -81,10 +82,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
               )}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-sm font-bold text-gray-200 truncate">
                     {user.name || 'Crypto VIP Player'}
                   </span>
+                  {user.authProvider === 'google' && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 text-[9px] font-bold border border-blue-500/40 flex items-center gap-1">
+                      <GoogleGIcon className="w-2.5 h-2.5" />
+                      <span>Google Verified</span>
+                    </span>
+                  )}
                   {user.isTelegramUser && (
                     <span className="px-1.5 py-0.2 rounded-full bg-[#2AABEE]/20 text-[#2AABEE] text-[9px] font-bold border border-[#2AABEE]/40 flex items-center gap-0.5">
                       <Send className="w-2 h-2 fill-[#2AABEE]" />
@@ -92,8 +99,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-gray-400 truncate mt-0.5 font-mono">
-                  {user.telegramUsername ? `@${user.telegramUsername}` : user.emailOrPhone || 'user@clipbetx.io'}
+                <div className="text-xs text-gray-400 truncate mt-0.5 font-mono flex items-center gap-1">
+                  <span>{user.googleEmail || (user.telegramUsername ? `@${user.telegramUsername}` : user.emailOrPhone || 'user@clipbetx.io')}</span>
+                  {user.authProvider === 'google' && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
                 </div>
                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
@@ -222,15 +230,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <p className="text-xs text-gray-400 max-w-xs mx-auto mt-1 mb-5">
               Sign in or create a decentralized account to record game histories, unlock VIP rakeback, and deposit USDT TRC-20.
             </p>
-            <button
-              onClick={() => {
-                onClose();
-                onOpenAuth();
-              }}
-              className="w-full py-3.5 rounded-xl font-bold text-xs bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all"
-            >
-              Sign In / Register
-            </button>
+            <div className="space-y-2.5">
+              <GoogleAuthButton
+                mode="register"
+                onClick={() => {
+                  onClose();
+                  onOpenAuth();
+                }}
+              />
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenAuth();
+                }}
+                className="w-full py-3 rounded-xl font-bold text-xs bg-[#1A1A1E] hover:bg-[#222228] border border-gray-700 text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+              >
+                Sign In with Email / Username
+              </button>
+            </div>
           </div>
         )}
       </div>

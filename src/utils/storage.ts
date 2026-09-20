@@ -269,6 +269,11 @@ export function saveActiveSession(account: RegisteredAccount): void {
       countryName: account.countryName,
       isAllowedJurisdiction: account.isAllowedJurisdiction,
       createdAt: account.createdAt,
+      authProvider: account.authProvider || 'email',
+      avatarUrl: account.avatarUrl || account.googlePhotoUrl,
+      googleId: account.googleId,
+      googleEmail: account.googleEmail,
+      googlePhotoUrl: account.googlePhotoUrl,
       telegramId: account.telegramId,
       telegramUsername: account.telegramUsername,
       telegramPhotoUrl: account.telegramPhotoUrl,
@@ -278,6 +283,74 @@ export function saveActiveSession(account: RegisteredAccount): void {
   } catch (err) {
     console.error('Failed to save session:', err);
   }
+}
+
+// Register or authenticate Google OAuth user
+export function registerOrLoginWithGoogle(googleUser: {
+  googleId: string;
+  email: string;
+  name: string;
+  picture?: string;
+}): { success: boolean; account: RegisteredAccount; isNewAccount: boolean } {
+  const users = getRegisteredAccounts();
+  const cleanEmail = googleUser.email.trim().toLowerCase();
+
+  // Check if account with matching googleId or email exists
+  let existing = users.find(
+    (u) =>
+      (u.googleId && u.googleId === googleUser.googleId) ||
+      u.identifier.toLowerCase() === cleanEmail ||
+      (u.googleEmail && u.googleEmail.toLowerCase() === cleanEmail)
+  );
+
+  if (existing) {
+    existing.googleId = googleUser.googleId;
+    existing.googleEmail = cleanEmail;
+    existing.authProvider = 'google';
+    if (googleUser.picture) {
+      existing.googlePhotoUrl = googleUser.picture;
+      existing.avatarUrl = googleUser.picture;
+    }
+    if (!existing.name || existing.name === 'Guest Player') {
+      existing.name = googleUser.name;
+    }
+    existing.kycStatus = 'Verified (Global Tier 1)';
+    saveRegisteredAccounts(users);
+    saveActiveSession(existing);
+    return { success: true, account: existing, isNewAccount: false };
+  }
+
+  // Create brand new Google-authenticated user account
+  const cleanUsername = (cleanEmail.split('@')[0] || `google_${googleUser.googleId.slice(-4)}`).replace(/[^a-zA-Z0-9_]/g, '');
+  const newAccount: RegisteredAccount = {
+    id: 'user_g_' + googleUser.googleId.slice(-8) + '_' + Date.now().toString().slice(-4),
+    identifier: cleanEmail,
+    username: cleanUsername,
+    password: `google_oauth_${googleUser.googleId}`,
+    name: googleUser.name || cleanUsername,
+    usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
+    vipLevel: 'Bronze',
+    vipProgress: 0,
+    trc20Address: DEFAULT_TRC20_ADDRESS,
+    bonusClaimed: false,
+    kycStatus: 'Verified (Global Tier 1)',
+    countryCode: 'INT',
+    countryName: 'International (Curacao #8048)',
+    isAllowedJurisdiction: true,
+    createdAt: new Date().toISOString(),
+    transactions: [],
+    authProvider: 'google',
+    googleId: googleUser.googleId,
+    googleEmail: cleanEmail,
+    googlePhotoUrl: googleUser.picture,
+    avatarUrl: googleUser.picture,
+  };
+
+  users.push(newAccount);
+  saveRegisteredAccounts(users);
+  saveActiveSession(newAccount);
+
+  return { success: true, account: newAccount, isNewAccount: true };
 }
 
 // Get active session
@@ -336,6 +409,11 @@ export function syncUserProfile(updatedUser: UserProfile): void {
         vipLevel: updatedUser.vipLevel,
         vipProgress: updatedUser.vipProgress,
         bonusClaimed: updatedUser.bonusClaimed,
+        authProvider: updatedUser.authProvider || users[idx].authProvider,
+        avatarUrl: updatedUser.avatarUrl || users[idx].avatarUrl,
+        googleId: updatedUser.googleId || users[idx].googleId,
+        googleEmail: updatedUser.googleEmail || users[idx].googleEmail,
+        googlePhotoUrl: updatedUser.googlePhotoUrl || users[idx].googlePhotoUrl,
       };
       saveRegisteredAccounts(users);
     }

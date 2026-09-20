@@ -48,6 +48,17 @@ export interface Transaction {
   requestId?: string;
 }
 
+export type AuthProvider = 'email' | 'google' | 'telegram' | 'demo';
+
+export interface GoogleUserProfile {
+  googleId: string;
+  email: string;
+  name: string;
+  picture?: string;
+  givenName?: string;
+  familyName?: string;
+}
+
 export interface UserProfile {
   id?: string;
   isLoggedIn: boolean;
@@ -65,6 +76,12 @@ export interface UserProfile {
   isAllowedJurisdiction: boolean;
   createdAt?: string;
   isAdmin?: boolean;
+  authProvider?: AuthProvider;
+  avatarUrl?: string;
+  // Google Auth Fields
+  googleId?: string;
+  googleEmail?: string;
+  googlePhotoUrl?: string;
   // Telegram Mini App Fields
   telegramId?: number | string;
   telegramUsername?: string;
@@ -112,6 +129,12 @@ export interface RegisteredAccount {
   isAllowedJurisdiction: boolean;
   createdAt: string;
   transactions?: Transaction[];
+  authProvider?: AuthProvider;
+  avatarUrl?: string;
+  // Google Auth Fields
+  googleId?: string;
+  googleEmail?: string;
+  googlePhotoUrl?: string;
   // Telegram Mini App Fields
   telegramId?: number | string;
   telegramUsername?: string;

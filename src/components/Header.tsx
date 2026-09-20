@@ -2,6 +2,7 @@ import React from 'react';
 import { AuthMode, UserProfile } from '../types';
 import { User, Send, ShieldCheck, Key } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
+import { GoogleAuthButton, GoogleGIcon } from './GoogleAuthButton';
 
 interface HeaderProps {
   user: UserProfile;
@@ -62,7 +63,16 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right Header Navigation & Actions */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-2 sm:gap-2.5">
+        {/* Google Sign Up / Sign In Quick Button for Guests */}
+        {!user.isLoggedIn && (
+          <GoogleAuthButton
+            variant="header"
+            mode="register"
+            onClick={() => onOpenAuth('register')}
+          />
+        )}
+
         {/* PWA In-App Install Action */}
         <PWAInstallButton variant="header" />
 
@@ -83,12 +93,24 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           id="header-profile-circle-btn"
           onClick={handleClickProfile}
-          title={user.isLoggedIn ? (user.telegramUsername ? `@${user.telegramUsername}` : user.name || 'Profile') : 'Login / Profile'}
-          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#141416]/90 border-2 border-emerald-500/40 hover:border-emerald-400 p-0.5 flex items-center justify-center shadow-[0_0_12px_rgba(0,229,255,0.25)] hover:shadow-[0_0_18px_rgba(16,185,129,0.4)] active:scale-95 transition-all backdrop-blur-md cursor-pointer group"
+          title={
+            user.isLoggedIn
+              ? user.authProvider === 'google'
+                ? `Google: ${user.googleEmail || user.name}`
+                : user.telegramUsername
+                ? `@${user.telegramUsername}`
+                : user.name || 'Profile'
+              : 'Login / Profile'
+          }
+          className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#141416]/90 border-2 ${
+            user.authProvider === 'google'
+              ? 'border-blue-500/60 hover:border-blue-400'
+              : 'border-emerald-500/40 hover:border-emerald-400'
+          } p-0.5 flex items-center justify-center shadow-[0_0_12px_rgba(0,229,255,0.25)] hover:shadow-[0_0_18px_rgba(16,185,129,0.4)] active:scale-95 transition-all backdrop-blur-md cursor-pointer group`}
         >
-          {user.avatarUrl ? (
+          {user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl ? (
             <img
-              src={user.avatarUrl}
+              src={user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl}
               alt="Profile Avatar"
               className="w-full h-full rounded-full object-cover"
             />
@@ -102,6 +124,16 @@ export const Header: React.FC<HeaderProps> = ({
                 <User className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#00e5ff] group-hover:text-white transition-colors" />
               )}
             </div>
+          )}
+
+          {/* Google Verified Mini Badge */}
+          {user.isLoggedIn && user.authProvider === 'google' && (
+            <span
+              title="Verified Google Account"
+              className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-white border border-gray-300 shadow-sm flex items-center justify-center z-10"
+            >
+              <GoogleGIcon className="w-2.5 h-2.5" />
+            </span>
           )}
 
           {/* Status Indicator / VIP Badge Dot */}

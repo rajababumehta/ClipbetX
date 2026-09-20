@@ -3,6 +3,8 @@ import { AuthMode, RegisteredAccount, AdminSession } from '../types';
 import { X, Lock, Mail, ShieldCheck, CheckCircle2, AlertCircle, Zap, User, ArrowRight, Send, Key } from 'lucide-react';
 import { authenticateAccount, registerAccount, getRegisteredAccounts, verifyAdminCredentials, ADMIN_CREDENTIALS } from '../utils/storage';
 import { getTelegramUser, isTelegramMiniApp, autoLoginOrCreateTelegramAccount, triggerTelegramHaptic } from '../utils/telegram';
+import { GoogleAuthButton } from './GoogleAuthButton';
+import { GoogleAccountModal } from './GoogleAccountModal';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -31,6 +33,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
 
   // Sync mode when initialMode changes
   React.useEffect(() => {
@@ -39,6 +42,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
+
+  const handleGoogleSuccess = (id: string, profile: any) => {
+    setSuccessNotice(`🎉 Signed up with Google! Welcome, ${profile.name}! Starting your USDT wallet...`);
+    setTimeout(() => {
+      onSuccess(id, profile, false);
+      setSuccessNotice(null);
+      setGoogleModalOpen(false);
+      onClose();
+    }, 700);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +299,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
+        {/* Google Sign Up / Sign In Primary Action */}
+        {!successNotice && (
+          <div className="mb-3 space-y-2">
+            <GoogleAuthButton
+              mode={mode}
+              onClick={() => setGoogleModalOpen(true)}
+            />
+            <div className="flex items-center gap-2 py-0.5 text-gray-500 text-[10px] font-bold tracking-wider">
+              <div className="flex-1 h-px bg-gray-800" />
+              <span>OR OTHER OPTIONS</span>
+              <div className="flex-1 h-px bg-gray-800" />
+            </div>
+          </div>
+        )}
+
         {/* Fast Login / Telegram Auto Connect Options */}
         {!successNotice && (
           <div className="space-y-2 mb-3">
@@ -501,6 +529,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </button>
           )}
         </div>
+
+        {/* Google Identity Services & Account Chooser Modal */}
+        <GoogleAccountModal
+          isOpen={googleModalOpen}
+          onClose={() => setGoogleModalOpen(false)}
+          onSuccess={handleGoogleSuccess}
+          mode={mode}
+        />
       </div>
     </div>
   );
