@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
-import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink, Send } from 'lucide-react';
+import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink } from 'lucide-react';
 import { GoogleGIcon, GoogleAuthButton } from './GoogleAuthButton';
 
 interface ProfileModalProps {
@@ -70,15 +70,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="space-y-4">
             {/* User Info Card */}
             <div className="p-4 rounded-2xl bg-[#161618] border border-gray-800 flex items-center gap-3">
-              {user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl ? (
+              {user.googlePhotoUrl || user.avatarUrl ? (
                 <img
-                  src={user.googlePhotoUrl || user.avatarUrl || user.telegramPhotoUrl}
+                  src={user.googlePhotoUrl || user.avatarUrl}
                   alt={user.name}
-                  className={`w-12 h-12 rounded-xl object-cover border ${user.authProvider === 'google' ? 'border-blue-500/50' : user.isTelegramUser ? 'border-[#2AABEE]/40' : 'border-emerald-500/30'} shadow-md`}
+                  className="w-12 h-12 rounded-xl object-cover border border-blue-500/50 shadow-md"
                 />
               ) : (
-                <div className={`w-12 h-12 rounded-xl border ${user.isTelegramUser ? 'bg-[#2AABEE]/15 border-[#2AABEE]/40 text-[#2AABEE]' : 'bg-[#1A1A1C] border-emerald-500/30 text-emerald-400'} font-bold text-xl flex items-center justify-center shadow-md`}>
-                  {user.isTelegramUser ? <Send className="w-5 h-5 fill-current" /> : '₮'}
+                <div className="w-12 h-12 rounded-xl border bg-[#1A1A1C] border-blue-500/30 text-blue-400 font-bold text-xl flex items-center justify-center shadow-md">
+                  {user.name ? user.name.charAt(0).toUpperCase() : 'G'}
                 </div>
               )}
               <div className="flex-1 min-w-0">
@@ -86,22 +86,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <span className="text-sm font-bold text-gray-200 truncate">
                     {user.name || 'Crypto VIP Player'}
                   </span>
-                  {user.authProvider === 'google' && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 text-[9px] font-bold border border-blue-500/40 flex items-center gap-1">
-                      <GoogleGIcon className="w-2.5 h-2.5" />
-                      <span>Google Verified</span>
-                    </span>
-                  )}
-                  {user.isTelegramUser && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-[#2AABEE]/20 text-[#2AABEE] text-[9px] font-bold border border-[#2AABEE]/40 flex items-center gap-0.5">
-                      <Send className="w-2 h-2 fill-[#2AABEE]" />
-                      <span>TG Synced</span>
-                    </span>
-                  )}
+                  <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-400 text-[9px] font-bold border border-blue-500/40 flex items-center gap-1">
+                    <GoogleGIcon className="w-2.5 h-2.5" />
+                    <span>Google Account</span>
+                  </span>
                 </div>
                 <div className="text-xs text-gray-400 truncate mt-0.5 font-mono flex items-center gap-1">
-                  <span>{user.googleEmail || (user.telegramUsername ? `@${user.telegramUsername}` : user.emailOrPhone || 'user@clipbetx.io')}</span>
-                  {user.authProvider === 'google' && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                  <span>{user.googleEmail || user.emailOrPhone || 'Verified Player'}</span>
+                  <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                 </div>
                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
@@ -111,11 +103,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#ffd700]/15 text-[#ffd700] font-bold border border-[#ffd700]/30">
                     VIP {user.vipLevel}
                   </span>
-                  {user.telegramId && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-mono border border-blue-500/20">
-                      ID: {user.telegramId}
-                    </span>
-                  )}
                 </div>
               </div>
             </div>

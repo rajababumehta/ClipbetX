@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AuthMode } from '../types';
-import { Sparkles, ShieldCheck, Zap, Globe, ArrowRight, UserPlus, Play } from 'lucide-react';
+import { Sparkles, ShieldCheck, Zap, Globe, ArrowRight, Play } from 'lucide-react';
+import { GoogleGIcon } from './GoogleAuthButton';
 
 interface HeroProps {
   isLoggedIn?: boolean;
@@ -130,30 +131,22 @@ export const Hero: React.FC<HeroProps> = ({
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm mt-4">
             {!isLoggedIn ? (
-              <>
-                <button
-                  id="hero-cta-signup"
-                  onClick={() => onOpenAuth('register')}
-                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>1. First Sign Up & Deposit</span>
-                </button>
-                <button
-                  id="hero-cta-login"
-                  onClick={() => onOpenAuth('login')}
-                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2"
-                >
-                  <span>2. After Login</span>
-                  <ArrowRight className="w-4 h-4 text-[#00e5ff]" />
-                </button>
-              </>
+              <button
+                id="hero-cta-google"
+                onClick={() => onOpenAuth('login')}
+                className="w-full py-3.5 px-6 rounded-xl font-bold text-sm bg-white hover:bg-gray-100 text-[#3c4043] border border-[#dadce0] shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_4px_20px_rgba(66,133,244,0.3)] active:scale-95 transition-all flex items-center justify-center gap-3 cursor-pointer"
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <GoogleGIcon className="w-5 h-5" />
+                </div>
+                <span>Sign in with Google</span>
+              </button>
             ) : (
               <>
                 <button
                   id="hero-cta-deposit"
                   onClick={onOpenDeposit}
-                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[#00e5ff] to-[#10b981] text-[#001018] shadow-[0_0_15px_rgba(0,229,255,0.3)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Zap className="w-4 h-4 fill-current" />
                   <span>Deposit USDT (TRC-20)</span>
@@ -161,7 +154,7 @@ export const Hero: React.FC<HeroProps> = ({
                 <button
                   id="hero-cta-explore"
                   onClick={onExploreGames}
-                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2"
+                  className="w-full py-3 px-6 rounded-xl font-bold text-xs sm:text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-[#00e5ff] text-[#00e5ff]" />
                   <span>Launch Aviator Crash</span>

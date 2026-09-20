@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AuthMode, AdminSession, UserProfile } from '../types';
-import { X, CheckCircle2, UserPlus, ArrowRight, ShieldCheck, Lock, Sparkles, Key, AlertCircle } from 'lucide-react';
-import { verifyAdminCredentials, ADMIN_CREDENTIALS } from '../utils/storage';
-import { triggerTelegramHaptic } from '../utils/telegram';
+import { X, CheckCircle2, UserPlus, ArrowRight, ShieldCheck, Lock, Sparkles, Trash2, AlertCircle } from 'lucide-react';
 import { GoogleGIcon } from './GoogleAuthButton';
 import {
   getDeviceGoogleAccounts,
   addOrUpdateDeviceAccount,
+  removeDeviceAccount,
   DeviceGoogleAccount,
   parseGoogleJwt,
   handleGoogleAuthSuccess,
+  getGoogleClientId,
 } from '../utils/googleAuth';
 
 interface AuthModalProps {
@@ -24,7 +24,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
-  initialMode = 'register',
+  initialMode = 'login',
   onClose,
   onSuccess,
   onAdminSuccess,
@@ -40,10 +40,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [activeAccountEmail, setActiveAccountEmail] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
-
-  // Admin portal state
-  const [showAdminPortal, setShowAdminPortal] = useState<boolean>(false);
-  const [adminPassword, setAdminPassword] = useState<string>('');
+  const gisContainerRef = useRef<HTMLDivElement>(null);
 
   // Load and refresh detected device Google accounts whenever modal opens
   useEffect(() => {
@@ -53,41 +50,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSuccessNotice(null);
       setAuthenticating(false);
       setIsAddAccountMode(false);
-      setShowAdminPortal(false);
-      setAdminPassword('');
     }
   }, [isOpen]);
 
-  // Integrate Google Identity Services (GSI) if available in window
+  // Integrate Google Identity Services (GIS) safely using VITE_GOOGLE_CLIENT_ID
   useEffect(() => {
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    if (isOpen && clientId && window.google?.accounts?.id) {
+    const clientId = getGoogleClientId();
+    const gWindow = window as any;
+    if (isOpen && clientId && gWindow.google?.accounts?.id) {
       try {
-        window.google.accounts.id.initialize({
+        gWindow.google.accounts.id.initialize({
           client_id: clientId,
+          use_fedcm_for_prompt: false,
+          auto_select: false,
           callback: (response: { credential?: string }) => {
             if (response.credential) {
               const googleUser = parseGoogleJwt(response.credential);
               if (googleUser) {
                 const res = handleGoogleAuthSuccess(googleUser);
                 if (res.success) {
-                  triggerTelegramHaptic('success');
                   setSuccessNotice(`🎉 Signed in with Google! Welcome ${res.account.name}!`);
                   setTimeout(() => {
-                    onSuccess(res.account.identifier, res.account, false);
+                    onSuccess(res.account.identifier, res.account, res.account.identifier === 'clipxbet@gmail.com');
                     setSuccessNotice(null);
                     onClose();
-                  }, 600);
+                  }, 500);
                 }
               }
             }
           },
         });
 
-        // Trigger Google One Tap prompt automatically on devices with active session
-        window.google.accounts.id.prompt();
+        if (gisContainerRef.current) {
+          gWindow.google.accounts.id.renderButton(gisContainerRef.current, {
+            theme: 'outline',
+            size: 'large',
+            text: 'signin_with',
+            shape: 'pill',
+            width: 280,
+          });
+        }
       } catch (e) {
-        console.warn('[GSI] One-tap prompt note:', e);
+        console.warn('[GIS SDK Warning]:', e);
       }
     }
   }, [isOpen, onSuccess, onClose]);
@@ -118,13 +122,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           });
 
           if (res.success) {
-            triggerTelegramHaptic('success');
             setAuthenticating(false);
             setSuccessNotice(`🎉 Signed in as ${res.account.name}! Google account verified.`);
             setDeviceAccounts(getDeviceGoogleAccounts());
 
             setTimeout(() => {
-              onSuccess(res.account.identifier, res.account, false);
+              const isAdmin = acc.email.toLowerCase() === 'clipxbet@gmail.com';
+              onSuccess(res.account.identifier, res.account, isAdmin);
               setSuccessNotice(null);
               onClose();
             }, 600);
@@ -133,8 +137,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             setErrorMsg('Google authentication failed. Please try again.');
           }
         }, 500);
-      }, 500);
-    }, 450);
+      }, 450);
+    }, 400);
   };
 
   // Handle adding another Google account on this device
@@ -163,28 +167,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     handleSelectDeviceAccount(newDeviceAcc);
   };
 
-  // Super Admin Credentials Verification
-  const handleAdminLoginSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    const adminAuth = verifyAdminCredentials(ADMIN_CREDENTIALS.email, adminPassword);
-    if (adminAuth.success && adminAuth.session) {
-      triggerTelegramHaptic('success');
-      setSuccessNotice('🔐 Super Admin Authenticated! Launching Super Admin Dashboard...');
-      setTimeout(() => {
-        if (onAdminSuccess) {
-          onAdminSuccess(adminAuth.session!);
-        }
-        onSuccess(ADMIN_CREDENTIALS.email, undefined, true);
-        setSuccessNotice(null);
-        setAdminPassword('');
-        setShowAdminPortal(false);
-        onClose();
-      }, 800);
-    } else {
-      setErrorMsg('❌ Access Denied: Incorrect Master Admin password.');
-    }
+  // Remove a secondary Google account from device list
+  const handleRemoveAccount = (e: React.MouseEvent, email: string) => {
+    e.stopPropagation();
+    removeDeviceAccount(email);
+    setDeviceAccounts(getDeviceGoogleAccounts());
   };
 
   return (
@@ -231,7 +218,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-start gap-2.5">
               <Lock className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
               <div>
-                <span className="font-bold block text-amber-200">Google Sign Up Required</span>
+                <span className="font-bold block text-amber-200">Google Sign In Required</span>
                 <span>{promptMessage}</span>
               </div>
             </div>
@@ -255,13 +242,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white mb-1">Authenticating with Google</h4>
+                <h4 className="text-sm font-bold text-white mb-1">Signing in with Google</h4>
                 <p className="text-xs text-blue-400 font-mono animate-pulse">{authStep}</p>
                 <p className="text-[11px] text-gray-400 mt-1 font-mono">{activeAccountEmail}</p>
               </div>
               <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
                 <Lock className="w-3 h-3 text-emerald-400" />
-                <span>256-bit Encrypted Token Verification</span>
+                <span>Secure Google OAuth 2.0 Connection</span>
               </div>
             </div>
           ) : successNotice ? (
@@ -275,53 +262,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <p className="text-xs text-gray-400 mt-1">USDT TRC-20 wallet initialized & ready to fly.</p>
               </div>
             </div>
-          ) : showAdminPortal ? (
-            /* Super Admin Secret Access Form */
-            <form onSubmit={handleAdminLoginSubmit} className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold">
-                  <Key className="w-4 h-4" />
-                  <span>Master Super Admin Portal</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminPortal(false);
-                    setErrorMsg('');
-                  }}
-                  className="text-xs text-gray-400 hover:text-white"
-                >
-                  Back to Google
-                </button>
-              </div>
-
-              <div className="p-3 rounded-xl bg-gray-900 border border-gray-800">
-                <div className="text-[11px] text-gray-400 mb-1 font-semibold">Master Admin Email:</div>
-                <div className="text-xs font-mono text-emerald-400">{ADMIN_CREDENTIALS.email}</div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">
-                  Master Password
-                </label>
-                <input
-                  type="password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Enter Master Admin Password"
-                  autoFocus
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#101012] border border-gray-700 focus:border-emerald-400 text-white text-xs font-mono focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-[#00e5ff] text-black font-bold text-xs hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-              >
-                Sign In as Master Admin
-              </button>
-            </form>
           ) : isAddAccountMode ? (
             /* Add Another Google Account Form */
             <form onSubmit={handleAddCustomAccountSubmit} className="space-y-4">
@@ -390,21 +330,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ) : (
             /* Primary Device Google Accounts List */
             <>
+              {/* Official Google Identity Services SDK Button (if Client ID is set) */}
+              {getGoogleClientId() && (
+                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-[#101012] border border-gray-800">
+                  <div className="text-xs font-semibold text-gray-300 mb-2.5">Official Google One-Tap & Sign-In:</div>
+                  <div ref={gisContainerRef} id="official-gis-button-slot" className="min-h-[44px] flex justify-center w-full" />
+                  <div className="flex items-center gap-2 w-full mt-3">
+                    <div className="h-px bg-gray-800 flex-1" />
+                    <span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">or choose device account</span>
+                    <div className="h-px bg-gray-800 flex-1" />
+                  </div>
+                </div>
+              )}
+
               <div className="text-left">
                 <h3 className="text-base font-bold text-white">
                   Google Accounts on this Device
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  Click any detected Google account to sign in or sign up instantly.
+                  Click any verified Google account to sign in or sign up instantly.
                 </p>
               </div>
 
               {/* Accounts List on Device */}
               <div className="space-y-2 pt-1">
                 {deviceAccounts.map((acc) => (
-                  <button
+                  <div
                     key={acc.email}
-                    type="button"
                     onClick={() => handleSelectDeviceAccount(acc)}
                     className="w-full p-3.5 rounded-xl bg-[#1f1f23] hover:bg-[#28282e] border border-gray-700/80 hover:border-blue-500/80 flex items-center justify-between text-left transition-all group active:scale-98 cursor-pointer shadow-sm"
                   >
@@ -436,11 +388,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 text-gray-500 group-hover:text-blue-400 shrink-0 pl-2">
-                      <span className="text-[11px] font-bold hidden sm:inline">1-Click Sign In</span>
-                      <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+
+                    <div className="flex items-center gap-2 shrink-0 pl-2">
+                      {!acc.isCurrentDevicePrimary && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleRemoveAccount(e, acc.email)}
+                          title="Remove from this device"
+                          className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-gray-800 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <div className="flex items-center gap-1 text-gray-400 group-hover:text-blue-400">
+                        <span className="text-[11px] font-bold hidden sm:inline">1-Click Sign In</span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
                     </div>
-                  </button>
+                  </div>
                 ))}
 
                 {/* Add another Google account on this device button */}
@@ -466,26 +431,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="pt-2 border-t border-gray-800 text-[11px] text-gray-400 leading-relaxed flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  By signing in with Google, your account name, email, and photo are securely synced. Your USDT TRC-20 wallet is automatically created and provably fair game histories are saved to this device.
+                  By signing in with Google, your account name, email, and avatar are securely synced. Your USDT TRC-20 wallet is automatically initialized and provably fair game histories are stored for this device.
                 </span>
               </div>
             </>
           )}
         </div>
 
-        {/* Footer with Compliance and Discrete Super Admin Link */}
+        {/* Footer with Compliance */}
         <div className="bg-[#101012] px-5 sm:px-6 py-3 border-t border-gray-800 flex items-center justify-between text-[11px] text-gray-500">
-          <button
-            type="button"
-            onClick={() => {
-              setShowAdminPortal(!showAdminPortal);
-              setErrorMsg('');
-            }}
-            className="flex items-center gap-1 hover:text-emerald-400 transition-colors cursor-pointer"
-          >
-            <Key className="w-3 h-3 text-emerald-500" />
-            <span>Super Admin Portal</span>
-          </button>
+          <div className="flex items-center gap-1.5 text-gray-400">
+            <GoogleGIcon className="w-3.5 h-3.5 opacity-80" />
+            <span>Google Account Authentication</span>
+          </div>
 
           {onOpenCompliance && (
             <button

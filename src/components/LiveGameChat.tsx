@@ -126,11 +126,11 @@ export const LiveGameChat: React.FC<LiveGameChatProps> = ({ user, currentMultipl
 
     const myMsg: ChatMessage = {
       id: Date.now().toString(),
-      sender: user.telegramUsername ? `@${user.telegramUsername}` : user.name || 'You',
+      sender: user.name || (user.googleEmail ? user.googleEmail.split('@')[0] : 'You'),
       text: inputMsg.trim(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true,
-      avatar: user.telegramPhotoUrl,
+      avatar: user.googlePhotoUrl || user.avatarUrl,
     };
 
     setMessages((prev) => [...prev.slice(-40), myMsg]);

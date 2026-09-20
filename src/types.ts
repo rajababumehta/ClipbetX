@@ -78,6 +78,8 @@ export interface UserProfile {
   isAdmin?: boolean;
   authProvider?: AuthProvider;
   avatarUrl?: string;
+  picture?: string;
+  email?: string;
   // Google Auth Fields
   googleId?: string;
   googleEmail?: string;

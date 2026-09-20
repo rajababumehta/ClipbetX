@@ -19,6 +19,7 @@ export const INITIAL_DEVICE_ACCOUNTS: DeviceGoogleAccount[] = [
     email: 'rajababum426@gmail.com',
     name: 'Raja Babu',
     avatarLetter: 'R',
+    avatarUrl: getGoogleAvatarDataUrl('Raja Babu', 'rajababum426@gmail.com'),
     badge: 'Device Primary Account',
     isCurrentDevicePrimary: true,
   },
@@ -82,6 +83,15 @@ export function addOrUpdateDeviceAccount(account: {
   return updatedItem;
 }
 
+// Remove an added Google account from this device (cannot delete primary)
+export function removeDeviceAccount(email: string): void {
+  const accounts = getDeviceGoogleAccounts();
+  const filtered = accounts.filter(
+    (a) => a.email.toLowerCase() !== email.toLowerCase() || a.isCurrentDevicePrimary
+  );
+  saveDeviceGoogleAccounts(filtered);
+}
+
 // Parse JWT credential returned by Google Identity Services (GSI)
 export function parseGoogleJwt(token: string): GoogleUserProfile | null {
   try {
@@ -123,6 +133,96 @@ export function getGoogleAvatarDataUrl(name: string, email: string): string {
   </svg>`;
 
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// Check and return configured Google Client ID
+export function getGoogleClientId(): string {
+  return (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+}
+
+export function hasGoogleClientId(): boolean {
+  return !!getGoogleClientId();
+}
+
+// Initialize official Google Identity Services SDK
+export function initGisSdk(
+  onSuccess: (profile: { googleId: string; email: string; name: string; picture?: string }) => void,
+  onError?: (err: any) => void
+): boolean {
+  const clientId = getGoogleClientId();
+  const gWin = window as any;
+  if (!clientId || !gWin.google?.accounts?.id) {
+    return false;
+  }
+
+  try {
+    gWin.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: (response: { credential?: string }) => {
+        if (response.credential) {
+          const user = parseGoogleJwt(response.credential);
+          if (user) {
+            onSuccess(user);
+          } else if (onError) {
+            onError(new Error('Failed to parse Google credential token'));
+          }
+        }
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      use_fedcm_for_prompt: false,
+    });
+    return true;
+  } catch (err) {
+    console.warn('[GIS] Initialization warning:', err);
+    if (onError) onError(err);
+    return false;
+  }
+}
+
+// Render official Google button inside a DOM element
+export function renderGisButton(
+  element: HTMLElement | null,
+  options?: {
+    theme?: 'outline' | 'filled_blue' | 'filled_black';
+    size?: 'large' | 'medium' | 'small';
+    text?: 'signin_with' | 'signup_with' | 'continue_with';
+    shape?: 'rectangular' | 'pill' | 'circle';
+    logo_alignment?: 'left' | 'center';
+    width?: number | string;
+  }
+): boolean {
+  const gWin = window as any;
+  if (!element || !gWin.google?.accounts?.id) {
+    return false;
+  }
+
+  try {
+    gWin.google.accounts.id.renderButton(element, {
+      theme: options?.theme || 'outline',
+      size: options?.size || 'large',
+      text: options?.text || 'signin_with',
+      shape: options?.shape || 'pill',
+      logo_alignment: options?.logo_alignment || 'left',
+      width: options?.width || 240,
+    });
+    return true;
+  } catch (err) {
+    console.warn('[GIS] Render button warning:', err);
+    return false;
+  }
+}
+
+// Trigger Google One-Tap or Prompt
+export function triggerGisPrompt(onPromptNotification?: (notification: any) => void): void {
+  const gWin = window as any;
+  if (gWin.google?.accounts?.id) {
+    try {
+      gWin.google.accounts.id.prompt(onPromptNotification);
+    } catch (e) {
+      console.warn('[GIS] Prompt warning:', e);
+    }
+  }
 }
 
 // Handles authenticating or creating a player profile from Google credentials

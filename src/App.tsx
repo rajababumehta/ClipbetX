@@ -35,11 +35,14 @@ import {
 } from './utils/storage';
 import {
   initTelegramWebApp,
-  isTelegramMiniApp,
-  getTelegramUser,
-  autoLoginOrCreateTelegramAccount,
   triggerTelegramHaptic,
 } from './utils/telegram';
+import {
+  initGisSdk,
+  getGoogleClientId,
+  parseGoogleJwt,
+  handleGoogleAuthSuccess,
+} from './utils/googleAuth';
 
 export default function App() {
   // Global User State initialized from Persistent Storage Session
@@ -66,14 +69,9 @@ export default function App() {
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getAdminSession());
   const [adminPanelOpen, setAdminPanelOpen] = useState<boolean>(false);
 
-  // Track if running inside Telegram environment
-  const [inTelegram, setInTelegram] = useState<boolean>(false);
-
-  // Auto-setup Telegram Mini App on load
+  // Initialize WebApp container settings
   useEffect(() => {
     initTelegramWebApp();
-    const isTg = isTelegramMiniApp();
-    setInTelegram(isTg);
   }, []);
 
   // Modal States
@@ -104,6 +102,35 @@ export default function App() {
     };
   }, []);
 
+  // Initialize official Google Identity Services (GIS) globally if client ID is configured
+  useEffect(() => {
+    const clientId = getGoogleClientId();
+    const gWin = window as any;
+    if (!user.isLoggedIn && clientId && gWin.google?.accounts?.id) {
+      try {
+        gWin.google.accounts.id.initialize({
+          client_id: clientId,
+          use_fedcm_for_prompt: false,
+          auto_select: false,
+          callback: (response: { credential?: string }) => {
+            if (response.credential) {
+              const googleUser = parseGoogleJwt(response.credential);
+              if (googleUser) {
+                const res = handleGoogleAuthSuccess(googleUser);
+                if (res.success) {
+                  setAuthModalOpen(false);
+                  handleAuthSuccess(res.account.identifier, res.account, res.account.identifier === 'clipxbet@gmail.com');
+                }
+              }
+            }
+          },
+        });
+      } catch (err) {
+        console.warn('[GIS global init note]:', err);
+      }
+    }
+  }, [user.isLoggedIn]);
+
   // Toast notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -117,17 +144,17 @@ export default function App() {
     }, 3200);
   };
 
-  const handleOpenAuth = (mode: AuthMode) => {
+  const handleOpenAuth = (mode: AuthMode = 'login') => {
     setAuthMode(mode);
     setAuthModalOpen(true);
   };
 
   const handleRequireAuth = () => {
-    showToast('⚠️ Please Sign Up or Log In first to play games and wager USDT!');
-    handleOpenAuth('register');
+    showToast('⚠️ Please Sign In with Google first to play and wager USDT!');
+    handleOpenAuth('login');
   };
 
-  const handleAuthSuccess = (identifier: string, updatedProfile?: UserProfile, isAdmin?: boolean) => {
+  const handleAuthSuccess = (identifier: string, updatedProfile?: any, isAdmin?: boolean) => {
     if (isAdmin || identifier.toLowerCase() === 'clipxbet@gmail.com') {
       const adminSess = getAdminSession();
       setAdminSession(adminSess);
@@ -155,9 +182,25 @@ export default function App() {
     }
 
     if (updatedProfile) {
-      setUser(updatedProfile);
-      syncUserProfile(updatedProfile);
-      showToast(`🎉 Welcome back, ${updatedProfile.name}!`);
+      const profileToSet: UserProfile = {
+        isLoggedIn: true,
+        isAdmin: false,
+        emailOrPhone: updatedProfile.emailOrPhone || updatedProfile.identifier || identifier,
+        name: updatedProfile.name || identifier.split('@')[0],
+        picture: updatedProfile.picture || updatedProfile.avatarUrl,
+        usdtBalance: typeof updatedProfile.usdtBalance === 'number' ? updatedProfile.usdtBalance : 0.0,
+        vipLevel: updatedProfile.vipLevel || 'Bronze',
+        vipProgress: typeof updatedProfile.vipProgress === 'number' ? updatedProfile.vipProgress : 0,
+        trc20Address: updatedProfile.trc20Address || 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+        bonusClaimed: !!updatedProfile.bonusClaimed,
+        kycStatus: updatedProfile.kycStatus || 'Verified (Global Tier 1)',
+        countryCode: updatedProfile.countryCode || 'INT',
+        countryName: updatedProfile.countryName || 'International (Curacao #8048)',
+        isAllowedJurisdiction: true,
+      };
+      setUser(profileToSet);
+      syncUserProfile(profileToSet);
+      showToast(`🎉 Welcome, ${profileToSet.name}! Google account linked.`);
     } else {
       const isEmail = identifier.includes('@');
       const displayName = isEmail ? identifier.split('@')[0] : `CryptoVIP #${identifier.slice(-4)}`;
@@ -186,6 +229,14 @@ export default function App() {
     clearActiveSession();
     clearAdminSession();
     setAdminSession(null);
+    const gWin = window as any;
+    if (gWin.google?.accounts?.id) {
+      try {
+        gWin.google.accounts.id.disableAutoSelect();
+      } catch (e) {
+        // ignore
+      }
+    }
     setUser({
       isLoggedIn: false,
       emailOrPhone: '',
@@ -200,7 +251,7 @@ export default function App() {
       countryName: 'International (Curacao #8048)',
       isAllowedJurisdiction: true,
     });
-    showToast('Logged out of session. Data saved safely.');
+    showToast('Logged out of Google account safely.');
   };
 
   const handleLogoutAdmin = () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 
-// Official Multi-Color Google "G" Icon
+// Official Multi-Color Google "G" Icon (Standard brand proportions & colors)
 export const GoogleGIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg
     viewBox="0 0 24 24"
@@ -31,33 +31,63 @@ interface GoogleAuthButtonProps {
   onClick: () => void;
   isLoading?: boolean;
   className?: string;
-  variant?: 'full' | 'header' | 'compact';
+  variant?: 'full' | 'header' | 'prominent-header' | 'dark';
 }
 
 export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
-  mode = 'register',
+  mode = 'login',
   onClick,
   isLoading = false,
   className = '',
-  variant = 'full',
+  variant = 'prominent-header',
 }) => {
-  if (variant === 'header') {
+  // Prominent Header Button variant (Requirement 2 & 5)
+  if (variant === 'prominent-header' || variant === 'header') {
     return (
       <button
-        id="header-google-auth-btn"
+        id="header-google-signin-btn"
         type="button"
         onClick={onClick}
         disabled={isLoading}
-        title="Sign Up / Sign In with Google"
-        className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#222228] border border-gray-700/80 hover:border-gray-600 text-white text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer ${className}`}
+        title="Sign in with Google"
+        className={`group relative flex items-center justify-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white hover:bg-gray-100 active:bg-gray-200 border border-[#dadce0] text-[#3c4043] font-semibold text-xs sm:text-sm shadow-[0_1px_3px_rgba(0,0,0,0.18),0_1px_2px_rgba(0,0,0,0.24)] hover:shadow-[0_3px_8px_rgba(255,255,255,0.2)] active:scale-95 transition-all cursor-pointer select-none disabled:opacity-75 disabled:cursor-wait shrink-0 ${className}`}
       >
-        <GoogleGIcon className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline font-bold">Google Sign Up</span>
-        <span className="sm:hidden font-bold">Google</span>
+        {isLoading ? (
+          <div className="w-4 h-4 rounded-full border-2 border-gray-300 border-t-[#4285F4] border-r-[#EA4335] animate-spin shrink-0" />
+        ) : (
+          <GoogleGIcon className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0 group-hover:scale-105 transition-transform" />
+        )}
+        <span className="font-semibold tracking-wide text-xs sm:text-sm hidden md:inline">
+          {isLoading ? 'Signing in...' : 'Sign in with Google'}
+        </span>
+        <span className="font-semibold tracking-wide text-xs sm:text-sm md:hidden">
+          {isLoading ? 'Signing in...' : 'Sign in'}
+        </span>
       </button>
     );
   }
 
+  // Dark Styled Button (for Dark Crypto context if requested)
+  if (variant === 'dark') {
+    return (
+      <button
+        id="btn-google-dark"
+        type="button"
+        onClick={onClick}
+        disabled={isLoading}
+        className={`w-full py-2.5 sm:py-3 px-4 rounded-xl bg-[#1A1A1E] hover:bg-[#222228] border border-gray-700/90 hover:border-gray-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md active:scale-98 transition-all cursor-pointer disabled:opacity-60 ${className}`}
+      >
+        {isLoading ? (
+          <div className="w-4 h-4 rounded-full border-2 border-gray-600 border-t-[#4285F4] animate-spin shrink-0" />
+        ) : (
+          <GoogleGIcon className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
+        )}
+        <span>{isLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+      </button>
+    );
+  }
+
+  // Full Official White Button (default for modals & forms)
   const label = mode === 'register' ? 'Sign up with Google' : 'Sign in with Google';
 
   return (
@@ -66,12 +96,17 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
       type="button"
       onClick={onClick}
       disabled={isLoading}
-      className={`w-full py-2.5 sm:py-3 px-4 rounded-xl bg-white hover:bg-gray-50 active:bg-gray-100 text-[#1f1f1f] border border-[#dadce0] font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.15)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.1)] active:scale-98 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
+      className={`w-full py-2.5 sm:py-3 px-4 rounded-xl bg-white hover:bg-gray-50 active:bg-gray-100 text-[#3c4043] border border-[#dadce0] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.15)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.15)] active:scale-98 transition-all cursor-pointer disabled:opacity-70 disabled:cursor-wait ${className}`}
     >
-      <GoogleGIcon className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
-      <span className="text-[#3c4043] font-medium tracking-wide">
+      {isLoading ? (
+        <div className="w-4 h-4 rounded-full border-2 border-gray-300 border-t-[#4285F4] border-r-[#EA4335] animate-spin shrink-0" />
+      ) : (
+        <GoogleGIcon className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
+      )}
+      <span className="font-semibold tracking-wide">
         {isLoading ? 'Connecting to Google...' : label}
       </span>
     </button>
   );
 };
+

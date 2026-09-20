@@ -80,11 +80,11 @@ const SEED_WITHDRAWALS: WithdrawalRequest[] = [
 
 const SEED_ACCOUNTS: RegisteredAccount[] = [
   {
-    id: 'user_seed_demo_1',
-    identifier: 'demo@clipbet.vip',
-    username: 'demo_player',
-    password: 'password123',
-    name: 'Demo VIP Player',
+    id: 'user_g_rajababu',
+    identifier: 'rajababum426@gmail.com',
+    username: 'rajababu',
+    password: 'google_oauth_device_primary',
+    name: 'Raja Babu',
     usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
     vipLevel: 'Bronze',
     vipProgress: 0,
@@ -96,6 +96,9 @@ const SEED_ACCOUNTS: RegisteredAccount[] = [
     isAllowedJurisdiction: true,
     createdAt: new Date().toISOString(),
     transactions: [],
+    authProvider: 'google',
+    googleId: 'g_rajababu_device',
+    googleEmail: 'rajababum426@gmail.com',
   },
 ];
 
@@ -269,17 +272,25 @@ export function saveActiveSession(account: RegisteredAccount): void {
       countryName: account.countryName,
       isAllowedJurisdiction: account.isAllowedJurisdiction,
       createdAt: account.createdAt,
-      authProvider: account.authProvider || 'email',
+      authProvider: account.authProvider || 'google',
       avatarUrl: account.avatarUrl || account.googlePhotoUrl,
       googleId: account.googleId,
       googleEmail: account.googleEmail,
       googlePhotoUrl: account.googlePhotoUrl,
-      telegramId: account.telegramId,
-      telegramUsername: account.telegramUsername,
-      telegramPhotoUrl: account.telegramPhotoUrl,
-      isTelegramUser: account.isTelegramUser,
     };
+    // Save to primary session key
     localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(sessionUser));
+    
+    // Save specific Google user profile data (name, email, profile picture)
+    const googleUserData = {
+      name: sessionUser.name,
+      email: sessionUser.googleEmail || sessionUser.emailOrPhone,
+      picture: sessionUser.googlePhotoUrl || sessionUser.avatarUrl,
+      googleId: sessionUser.googleId,
+      loginAt: new Date().toISOString(),
+    };
+    localStorage.setItem('google_user', JSON.stringify(googleUserData));
+    localStorage.setItem('user', JSON.stringify(sessionUser));
   } catch (err) {
     console.error('Failed to save session:', err);
   }
@@ -381,6 +392,8 @@ export function getActiveSession(): UserProfile | null {
 export function clearActiveSession(): void {
   try {
     localStorage.removeItem(ACTIVE_SESSION_KEY);
+    localStorage.removeItem('google_user');
+    localStorage.removeItem('user');
   } catch (err) {
     console.error('Failed to clear session:', err);
   }
