@@ -1,6 +1,7 @@
 import React from 'react';
 import { AuthMode, UserProfile } from '../types';
 import { User, Send, ShieldCheck, Key } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   user: UserProfile;
@@ -62,6 +63,9 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Header Navigation & Actions */}
       <div className="flex items-center gap-2 sm:gap-3">
+        {/* PWA In-App Install Action */}
+        <PWAInstallButton variant="header" />
+
         {/* Admin Panel Launcher Button if Admin */}
         {isUserAdmin && onOpenAdmin && (
           <button

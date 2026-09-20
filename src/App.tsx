@@ -22,6 +22,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   getActiveSession,
   syncUserProfile,
@@ -524,6 +525,9 @@ export default function App() {
           setDepositModalOpen(true);
         }}
       />
+
+      {/* PWA Network Offline Connectivity Indicator */}
+      <OfflineIndicator />
     </div>
   );
 }

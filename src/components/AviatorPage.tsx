@@ -424,12 +424,13 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
 
     const count = Math.floor(Math.random() * 6) + 8;
     const newPilots: PilotBet[] = [];
+    const timestamp = Date.now();
 
     for (let i = 0; i < count; i++) {
       const betVal = [1, 2, 5, 10, 20, 50, 100][Math.floor(Math.random() * 7)];
       const targetCash = +(1.1 + Math.random() * 4.5).toFixed(2);
       newPilots.push({
-        id: `pilot_${Date.now()}_${i}`,
+        id: `pilot_${timestamp}_${i}_${Math.random().toString(36).slice(2, 7)}`,
         name: names[i % names.length],
         avatar: avatars[i % avatars.length],
         bet: betVal,
@@ -510,6 +511,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           const nextCrash = generateNewCrashPoint(hasUserBet);
           setCrashPoint(nextCrash);
           setRoundNumber((r) => r + 1);
+          setRecentCashouts([]);
           generateRoundPilots();
 
           // Move queued bets to active
@@ -589,15 +591,17 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
       }
 
       // Simulate other multiplayer pilots cashing out
-      setPilots((prev) =>
-        prev.map((p) => {
+      setPilots((prev) => {
+        const newlyCashed: { id: string; name: string; mult: number; win: number }[] = [];
+        const next = prev.map((p) => {
           if (p.status === 'flying' && p.autoCashout && curMult >= p.autoCashout) {
             const winVal = +(p.bet * p.autoCashout).toFixed(2);
-            // push live cashout toast
-            setRecentCashouts((r) => [
-              { id: p.id + '_' + Date.now(), name: p.name, mult: p.autoCashout!, win: winVal },
-              ...r.slice(0, 2)
-            ]);
+            newlyCashed.push({
+              id: `${p.id}_cashed_${p.autoCashout}`,
+              name: p.name,
+              mult: p.autoCashout,
+              win: winVal,
+            });
             return {
               ...p,
               status: 'cashed',
@@ -606,8 +610,21 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
             };
           }
           return p;
-        })
-      );
+        });
+
+        if (newlyCashed.length > 0) {
+          queueMicrotask(() => {
+            setRecentCashouts((prevToasts) => {
+              const seen = new Set(prevToasts.map((t) => t.id));
+              const uniqueNew = newlyCashed.filter((t) => !seen.has(t.id));
+              if (uniqueNew.length === 0) return prevToasts;
+              return [...uniqueNew, ...prevToasts].slice(0, 3);
+            });
+          });
+        }
+
+        return next;
+      });
 
       // Check Crash Point
       if (curMult >= crashPoint) {
@@ -1216,9 +1233,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
               </span>
 
               {/* Live Multiplayer Cashout Toast Badges */}
-              {recentCashouts.map((toast) => (
+              {recentCashouts.map((toast, idx) => (
                 <div
-                  key={toast.id}
+                  key={`${toast.id}_${idx}`}
                   className="px-2.5 py-1 rounded-lg bg-emerald-950/85 backdrop-blur-md border border-emerald-500/50 text-[10px] font-mono font-bold text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.3)] animate-bounce"
                 >
                   <span className="text-white font-sans mr-1">{toast.name}</span>
@@ -1550,9 +1567,9 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
               </div>
 
               <div className="space-y-2 flex-1 overflow-y-auto max-h-72 pr-1">
-                {pilots.map((pilot) => (
+                {pilots.map((pilot, pIdx) => (
                   <div
-                    key={pilot.id}
+                    key={`${pilot.id}_${pIdx}`}
                     className={`p-2 rounded-xl text-xs flex items-center justify-between border transition-all ${
                       pilot.status === 'cashed'
                         ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-300'
