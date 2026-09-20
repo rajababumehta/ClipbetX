@@ -238,15 +238,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   onOpenAuth();
                 }}
               />
-              <button
-                onClick={() => {
-                  onClose();
-                  onOpenAuth();
-                }}
-                className="w-full py-3 rounded-xl font-bold text-xs bg-[#1A1A1E] hover:bg-[#222228] border border-gray-700 text-white hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-              >
-                Sign In with Email / Username
-              </button>
             </div>
           </div>
         )}

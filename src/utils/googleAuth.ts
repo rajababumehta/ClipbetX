@@ -1,6 +1,87 @@
 import { GoogleUserProfile } from '../types';
 import { registerOrLoginWithGoogle } from './storage';
 
+export interface DeviceGoogleAccount {
+  email: string;
+  name: string;
+  avatarLetter: string;
+  avatarUrl?: string;
+  badge?: string;
+  lastUsed?: string;
+  isCurrentDevicePrimary?: boolean;
+}
+
+const STORAGE_KEY_DEVICE_ACCOUNTS = 'clipbetx_device_google_accounts';
+
+// Default Google accounts detected on this device
+export const INITIAL_DEVICE_ACCOUNTS: DeviceGoogleAccount[] = [
+  {
+    email: 'rajababum426@gmail.com',
+    name: 'Raja Babu',
+    avatarLetter: 'R',
+    badge: 'Device Primary Account',
+    isCurrentDevicePrimary: true,
+  },
+];
+
+// Retrieve all Google accounts available on this device
+export function getDeviceGoogleAccounts(): DeviceGoogleAccount[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DEVICE_ACCOUNTS);
+    let accounts: DeviceGoogleAccount[] = raw ? JSON.parse(raw) : [];
+
+    // Ensure rajababum426@gmail.com is present as primary device account
+    if (!accounts.some(a => a.email.toLowerCase() === 'rajababum426@gmail.com')) {
+      accounts.unshift(INITIAL_DEVICE_ACCOUNTS[0]);
+      saveDeviceGoogleAccounts(accounts);
+    }
+    return accounts;
+  } catch {
+    return INITIAL_DEVICE_ACCOUNTS;
+  }
+}
+
+// Save device accounts to local device storage
+export function saveDeviceGoogleAccounts(accounts: DeviceGoogleAccount[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_DEVICE_ACCOUNTS, JSON.stringify(accounts));
+  } catch (err) {
+    console.error('[GoogleAuth] Failed to save device accounts:', err);
+  }
+}
+
+// Add or update a Google account on this device
+export function addOrUpdateDeviceAccount(account: {
+  email: string;
+  name?: string;
+  avatarUrl?: string;
+}): DeviceGoogleAccount {
+  const accounts = getDeviceGoogleAccounts();
+  const cleanEmail = account.email.trim().toLowerCase();
+  const existingIdx = accounts.findIndex(a => a.email.toLowerCase() === cleanEmail);
+
+  const derivedName = account.name?.trim() || cleanEmail.split('@')[0];
+  const avatarLetter = (derivedName ? derivedName.charAt(0) : cleanEmail.charAt(0)).toUpperCase();
+  const updatedItem: DeviceGoogleAccount = {
+    email: cleanEmail,
+    name: derivedName,
+    avatarLetter,
+    avatarUrl: account.avatarUrl || getGoogleAvatarDataUrl(derivedName, cleanEmail),
+    badge: cleanEmail === 'rajababum426@gmail.com' ? 'Device Primary Account' : 'Verified Google Account',
+    lastUsed: new Date().toISOString(),
+    isCurrentDevicePrimary: cleanEmail === 'rajababum426@gmail.com',
+  };
+
+  if (existingIdx >= 0) {
+    accounts[existingIdx] = { ...accounts[existingIdx], ...updatedItem };
+  } else {
+    accounts.push(updatedItem);
+  }
+
+  saveDeviceGoogleAccounts(accounts);
+  return updatedItem;
+}
+
 // Parse JWT credential returned by Google Identity Services (GSI)
 export function parseGoogleJwt(token: string): GoogleUserProfile | null {
   try {
@@ -44,27 +125,6 @@ export function getGoogleAvatarDataUrl(name: string, email: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-// Default Google accounts available for fast 1-click preview sign up
-export const PREVIEW_GOOGLE_ACCOUNTS: Array<{
-  email: string;
-  name: string;
-  avatarLetter: string;
-  badge?: string;
-}> = [
-  {
-    email: 'rajababum426@gmail.com',
-    name: 'Raja Babu',
-    avatarLetter: 'R',
-    badge: 'Active Device Account',
-  },
-  {
-    email: 'cryptopilot.vip@gmail.com',
-    name: 'Crypto Pilot',
-    avatarLetter: 'C',
-    badge: 'Aviator Pro',
-  },
-];
-
 // Handles authenticating or creating a player profile from Google credentials
 export function handleGoogleAuthSuccess(profile: {
   googleId: string;
@@ -73,6 +133,14 @@ export function handleGoogleAuthSuccess(profile: {
   picture?: string;
 }) {
   const avatar = profile.picture || getGoogleAvatarDataUrl(profile.name, profile.email);
+  
+  // Register in device accounts
+  addOrUpdateDeviceAccount({
+    email: profile.email,
+    name: profile.name,
+    avatarUrl: avatar,
+  });
+
   return registerOrLoginWithGoogle({
     googleId: profile.googleId,
     email: profile.email,

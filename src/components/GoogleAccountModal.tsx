@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, UserPlus, ArrowRight, ShieldCheck, Lock, Sparkles } from 'lucide-react';
 import { GoogleGIcon } from './GoogleAuthButton';
 import {
-  PREVIEW_GOOGLE_ACCOUNTS,
+  getDeviceGoogleAccounts,
+  addOrUpdateDeviceAccount,
+  DeviceGoogleAccount,
   getGoogleAvatarDataUrl,
   parseGoogleJwt,
   handleGoogleAuthSuccess,
@@ -38,6 +40,7 @@ export const GoogleAccountModal: React.FC<GoogleAccountModalProps> = ({
   mode = 'register',
 }) => {
   const [selectedEmail, setSelectedEmail] = useState<string>('rajababum426@gmail.com');
+  const [deviceAccounts, setDeviceAccounts] = useState<DeviceGoogleAccount[]>([]);
   const [customEmail, setCustomEmail] = useState<string>('');
   const [customName, setCustomName] = useState<string>('');
   const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
@@ -48,6 +51,7 @@ export const GoogleAccountModal: React.FC<GoogleAccountModalProps> = ({
   // Reset state when modal opens
   useEffect(() => {
     if (isOpen) {
+      setDeviceAccounts(getDeviceGoogleAccounts());
       setError('');
       setAuthenticating(false);
       setAuthStep('');
@@ -250,16 +254,24 @@ export const GoogleAccountModal: React.FC<GoogleAccountModalProps> = ({
 
               {/* Detected Accounts List */}
               <div className="space-y-2 pt-1">
-                {PREVIEW_GOOGLE_ACCOUNTS.map((acc) => (
+                {deviceAccounts.map((acc) => (
                   <button
                     key={acc.email}
                     onClick={() => handleSelectAccount(acc)}
                     className="w-full p-3.5 rounded-xl bg-[#202024] hover:bg-[#28282e] border border-gray-700/70 hover:border-blue-500/60 flex items-center justify-between text-left transition-all group active:scale-98 cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#4285F4] to-[#34A853] text-white font-bold text-base flex items-center justify-center shadow-md shrink-0">
-                        {acc.avatarLetter}
-                      </div>
+                      {acc.avatarUrl ? (
+                        <img
+                          src={acc.avatarUrl}
+                          alt={acc.name}
+                          className="w-10 h-10 rounded-full object-cover border border-blue-500/40 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#4285F4] to-[#34A853] text-white font-bold text-base flex items-center justify-center shadow-md shrink-0">
+                          {acc.avatarLetter}
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-bold text-white group-hover:text-blue-300 transition-colors truncate">

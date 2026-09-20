@@ -74,22 +74,6 @@ export default function App() {
     initTelegramWebApp();
     const isTg = isTelegramMiniApp();
     setInTelegram(isTg);
-
-    // If inside Telegram Mini App, automatically create or log into user's Telegram profile
-    if (isTg) {
-      const tgUser = getTelegramUser();
-      const authResult = autoLoginOrCreateTelegramAccount(tgUser);
-      if (authResult.success && authResult.profile) {
-        setUser(authResult.profile);
-        if (authResult.isNewAccount) {
-          showToast(`🚀 Telegram account created! Welcome ${authResult.profile.name}! Deposit USDT to play.`);
-          triggerTelegramHaptic('success');
-        } else {
-          showToast(`⚡ Telegram Synced! Welcome back, ${authResult.profile.name}!`);
-          triggerTelegramHaptic('light');
-        }
-      }
-    }
   }, []);
 
   // Modal States
