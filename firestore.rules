@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function to check if user owns the document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate string ID security
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    // Validation for user profile creation
+    function isValidUserCreate(userId) {
+      let data = request.resource.data;
+      return isOwner(userId)
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.name is string
+        && data.createdAt is string
+        && data.lastLoginAt is string;
+    }
+
+    // Validation for user profile update (UID & email immutable)
+    function isValidUserUpdate(userId) {
+      let incoming = request.resource.data;
+      let existing = resource.data;
+      return isOwner(userId)
+        && incoming.uid == existing.uid
+        && incoming.email == existing.email
+        && incoming.createdAt == existing.createdAt
+        && incoming.lastLoginAt is string;
+    }
+
+    // Connection check document path
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Users profile collection
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isValidId(userId) && isValidUserCreate(userId);
+      allow update: if isValidId(userId) && isValidUserUpdate(userId);
+      allow delete: if false;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

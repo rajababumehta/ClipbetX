@@ -35,7 +35,7 @@ export const CtaBanner: React.FC<CtaBannerProps> = ({ onOpenRegister, onOpenDepo
             <div className="w-5 h-5 flex items-center justify-center shrink-0">
               <GoogleGIcon className="w-5 h-5" />
             </div>
-            <span>Sign up with Google</span>
+            <span>Continue with Google</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-black">
               200% BONUS
             </span>

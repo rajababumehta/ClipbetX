@@ -1,7 +1,6 @@
 import React from 'react';
 import { NavTab } from '../types';
 import { Home, Plane, Wallet, User } from 'lucide-react';
-import { GoogleGIcon } from './GoogleAuthButton';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -22,9 +21,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'wallet' as NavTab, label: 'USDT Vault', icon: Wallet },
     {
       id: 'profile' as NavTab,
-      label: isLoggedIn ? 'Profile' : 'Sign Up',
+      label: 'Profile',
       icon: User,
-      isAuth: !isLoggedIn,
     },
   ];
 
@@ -42,7 +40,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               key={tab.id}
               id={`nav-item-${tab.id}`}
               onClick={() => {
-                if (tab.isAuth && onOpenAuth) {
+                if (tab.id === 'profile' && onOpenAuth) {
                   onOpenAuth();
                 } else {
                   onTabChange(tab.id);
@@ -55,15 +53,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               }`}
             >
               <div className="relative">
-                {tab.isAuth ? (
-                  <div className="w-5 h-5 flex items-center justify-center">
-                    <GoogleGIcon className="w-4 h-4" />
-                  </div>
-                ) : (
-                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5] text-emerald-400' : 'stroke-2'}`} />
-                )}
+                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5] text-emerald-400' : 'stroke-2'}`} />
               </div>
-              <span className={`text-[10px] font-bold mt-0.5 tracking-tight ${tab.isAuth ? 'text-blue-400' : ''}`}>
+              <span className="text-[10px] font-bold mt-0.5 tracking-tight">
                 {tab.label}
               </span>
             </button>

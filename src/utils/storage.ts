@@ -83,7 +83,6 @@ const SEED_ACCOUNTS: RegisteredAccount[] = [
     id: 'user_g_rajababu',
     identifier: 'rajababum426@gmail.com',
     username: 'rajababu',
-    password: 'google_oauth_device_primary',
     name: 'Raja Babu',
     usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
     vipLevel: 'Bronze',
@@ -171,38 +170,76 @@ export function findAccountByIdentifier(identifier: string): RegisteredAccount |
   );
 }
 
-// Register a new user account
-export function registerAccount(
-  identifier: string,
-  password: string,
-  username?: string
-): { success: boolean; error?: string; account?: RegisteredAccount } {
-  const cleanIdentifier = identifier.trim();
-  if (!cleanIdentifier) {
-    return { success: false, error: 'Email, phone, or username is required.' };
-  }
+// Sync Firebase Authenticated Google User with Persistent Player State
+export function syncFirebaseUserSession(firebaseUser: {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}): UserProfile {
+  const users = getRegisteredAccounts();
+  const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
+  
+  let existing = users.find(
+    (u) =>
+      u.googleId === firebaseUser.uid ||
+      (cleanEmail && u.identifier.toLowerCase() === cleanEmail) ||
+      (cleanEmail && u.googleEmail?.toLowerCase() === cleanEmail)
+  );
 
-  if (password.length < 6) {
-    return { success: false, error: 'Password must be at least 6 characters long.' };
-  }
+  const isAdmin = cleanEmail === 'clipxbet@gmail.com';
+  const displayName = firebaseUser.displayName || (cleanEmail ? cleanEmail.split('@')[0] : 'ClipBetX Pilot');
 
-  const existing = findAccountByIdentifier(cleanIdentifier);
   if (existing) {
-    return {
-      success: false,
-      error: 'An account with this identifier already exists. Please log in.',
+    existing.googleId = firebaseUser.uid;
+    existing.googleEmail = cleanEmail;
+    existing.authProvider = 'google';
+    if (firebaseUser.photoURL) {
+      existing.googlePhotoUrl = firebaseUser.photoURL;
+      existing.avatarUrl = firebaseUser.photoURL;
+    }
+    if (!existing.name || existing.name === 'Guest Player') {
+      existing.name = displayName;
+    }
+    existing.kycStatus = 'Verified (Global Tier 1)';
+    saveRegisteredAccounts(users);
+
+    const userProfile: UserProfile = {
+      id: existing.id,
+      isLoggedIn: true,
+      emailOrPhone: cleanEmail,
+      email: cleanEmail,
+      username: existing.username,
+      name: existing.name,
+      usdtBalance: existing.usdtBalance,
+      vipLevel: existing.vipLevel,
+      vipProgress: existing.vipProgress,
+      trc20Address: existing.trc20Address,
+      bonusClaimed: existing.bonusClaimed,
+      kycStatus: existing.kycStatus,
+      countryCode: existing.countryCode,
+      countryName: existing.countryName,
+      isAllowedJurisdiction: true,
+      createdAt: existing.createdAt,
+      authProvider: 'google',
+      avatarUrl: existing.avatarUrl,
+      googleId: firebaseUser.uid,
+      googleEmail: cleanEmail,
+      googlePhotoUrl: existing.googlePhotoUrl,
+      isAdmin,
     };
+    saveActiveSession(existing);
+    return userProfile;
   }
 
-  const cleanUsername = (username?.trim() || cleanIdentifier.split('@')[0] || `player_${Date.now().toString().slice(-4)}`).replace(/[^a-zA-Z0-9_]/g, '');
-
+  // Create new player profile
+  const cleanUsername = (cleanEmail ? cleanEmail.split('@')[0] : `pilot_${firebaseUser.uid.slice(-4)}`).replace(/[^a-zA-Z0-9_]/g, '');
   const newAccount: RegisteredAccount = {
-    id: 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
-    identifier: cleanIdentifier,
+    id: `user_${firebaseUser.uid}`,
+    identifier: cleanEmail || firebaseUser.uid,
     username: cleanUsername,
-    password: password,
-    name: cleanUsername.charAt(0).toUpperCase() + cleanUsername.slice(1),
-    usdtBalance: 0.0, // Strictly 0.00 - Real deposit required
+    name: displayName,
+    usdtBalance: 0.0,
     vipLevel: 'Bronze',
     vipProgress: 0,
     trc20Address: DEFAULT_TRC20_ADDRESS,
@@ -213,44 +250,42 @@ export function registerAccount(
     isAllowedJurisdiction: true,
     createdAt: new Date().toISOString(),
     transactions: [],
+    authProvider: 'google',
+    googleId: firebaseUser.uid,
+    googleEmail: cleanEmail,
+    googlePhotoUrl: firebaseUser.photoURL || undefined,
+    avatarUrl: firebaseUser.photoURL || undefined,
   };
 
-  const users = getRegisteredAccounts();
   users.push(newAccount);
   saveRegisteredAccounts(users);
 
-  // Set active session
+  const userProfile: UserProfile = {
+    id: newAccount.id,
+    isLoggedIn: true,
+    emailOrPhone: cleanEmail,
+    email: cleanEmail,
+    username: newAccount.username,
+    name: newAccount.name,
+    usdtBalance: 0.0,
+    vipLevel: 'Bronze',
+    vipProgress: 0,
+    trc20Address: DEFAULT_TRC20_ADDRESS,
+    bonusClaimed: false,
+    kycStatus: 'Verified (Global Tier 1)',
+    countryCode: 'INT',
+    countryName: 'International (Curacao #8048)',
+    isAllowedJurisdiction: true,
+    createdAt: newAccount.createdAt,
+    authProvider: 'google',
+    avatarUrl: newAccount.avatarUrl,
+    googleId: firebaseUser.uid,
+    googleEmail: cleanEmail,
+    googlePhotoUrl: newAccount.googlePhotoUrl,
+    isAdmin,
+  };
   saveActiveSession(newAccount);
-
-  return { success: true, account: newAccount };
-}
-
-// Authenticate and log in user
-export function authenticateAccount(
-  identifier: string,
-  password: string
-): { success: boolean; error?: string; account?: RegisteredAccount } {
-  const cleanId = identifier.trim();
-  if (!cleanId) {
-    return { success: false, error: 'Please enter your username, email, or phone.' };
-  }
-
-  const account = findAccountByIdentifier(cleanId);
-  if (!account) {
-    return {
-      success: false,
-      error: 'Account not found! Please create an account via Sign Up first.',
-    };
-  }
-
-  if (account.password !== password) {
-    return { success: false, error: 'Incorrect password. Please try again.' };
-  }
-
-  // Save session
-  saveActiveSession(account);
-
-  return { success: true, account };
+  return userProfile;
 }
 
 // Save active session

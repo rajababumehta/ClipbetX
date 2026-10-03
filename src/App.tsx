@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { AuthMode, GameItem, NavTab, UserProfile, CryptoNetwork, Transaction, AdminSession } from './types';
+import { GameItem, NavTab, UserProfile, CryptoNetwork, Transaction, AdminSession } from './types';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { AviatorPage } from './components/AviatorPage';
@@ -14,7 +14,7 @@ import { PaymentPartners } from './components/PaymentPartners';
 import { CtaBanner } from './components/CtaBanner';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import { BottomNav } from './components/BottomNav';
-import { AuthModal } from './components/AuthModal';
+import { GoogleLoginPage } from './components/GoogleLoginPage';
 import { AppDownloadModal } from './components/AppDownloadModal';
 import { DemoPlayModal } from './components/DemoPlayModal';
 import { BonusModal } from './components/BonusModal';
@@ -23,6 +23,7 @@ import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { Plane } from 'lucide-react';
 import {
   getActiveSession,
   syncUserProfile,
@@ -32,23 +33,27 @@ import {
   submitWithdrawalRequest,
   getUserTransactions,
   recordUserTransaction,
+  syncFirebaseUserSession,
 } from './utils/storage';
 import {
   initTelegramWebApp,
   triggerTelegramHaptic,
 } from './utils/telegram';
 import {
-  initGisSdk,
-  getGoogleClientId,
-  parseGoogleJwt,
-  handleGoogleAuthSuccess,
-} from './utils/googleAuth';
+  onFirebaseAuthStateChange,
+  syncUserProfileWithFirestore,
+  logOutFromFirebase,
+  testFirestoreConnection,
+} from './utils/firebase';
 
 export default function App() {
+  // Authentication loading state while verifying Firebase Auth session
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+
   // Global User State initialized from Persistent Storage Session
   const [user, setUser] = useState<UserProfile>(() => {
     const saved = getActiveSession();
-    if (saved) return saved;
+    if (saved && saved.isLoggedIn) return saved;
     return {
       isLoggedIn: false,
       emailOrPhone: '',
@@ -69,14 +74,7 @@ export default function App() {
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getAdminSession());
   const [adminPanelOpen, setAdminPanelOpen] = useState<boolean>(false);
 
-  // Initialize WebApp container settings
-  useEffect(() => {
-    initTelegramWebApp();
-  }, []);
-
   // Modal States
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>('register');
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [bonusModalOpen, setBonusModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -86,6 +84,72 @@ export default function App() {
 
   // Transactions list state initialized from persistent storage
   const [transactions, setTransactions] = useState<Transaction[]>(() => getUserTransactions());
+
+  // Toast notification state
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Active navigation tab
+  const [activeNavTab, setActiveNavTab] = useState<NavTab>('home');
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
+  };
+
+  // Initialize WebApp and Firebase Authentication State Listener
+  useEffect(() => {
+    initTelegramWebApp();
+    testFirestoreConnection();
+
+    // Subscribe to Firebase Auth state
+    const unsubscribe = onFirebaseAuthStateChange(async (firebaseUser) => {
+      if (firebaseUser) {
+        try {
+          // Sync with Firestore collection users/{uid}
+          await syncUserProfileWithFirestore(firebaseUser);
+
+          // Sync with local player profile
+          const synced = syncFirebaseUserSession({
+            uid: firebaseUser.uid,
+            email: firebaseUser.email,
+            displayName: firebaseUser.displayName,
+            photoURL: firebaseUser.photoURL,
+          });
+
+          setUser(synced);
+
+          if (synced.isAdmin || firebaseUser.email?.toLowerCase() === 'clipxbet@gmail.com') {
+            setAdminSession(getAdminSession());
+          }
+        } catch (err) {
+          console.error('[ClipBetX Auth] Error syncing user on state change:', err);
+        }
+      } else {
+        clearActiveSession();
+        clearAdminSession();
+        setAdminSession(null);
+        setUser({
+          isLoggedIn: false,
+          emailOrPhone: '',
+          name: 'Guest Player',
+          usdtBalance: 0.0,
+          vipLevel: 'Bronze',
+          vipProgress: 0,
+          trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
+          bonusClaimed: false,
+          kycStatus: 'Unverified',
+          countryCode: 'INT',
+          countryName: 'International (Curacao #8048)',
+          isAllowedJurisdiction: true,
+        });
+      }
+      setAuthLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   // Real-time synchronization of transactions across Admin actions and user actions
   useEffect(() => {
@@ -102,141 +166,28 @@ export default function App() {
     };
   }, []);
 
-  // Initialize official Google Identity Services (GIS) globally if client ID is configured
-  useEffect(() => {
-    const clientId = getGoogleClientId();
-    const gWin = window as any;
-    if (!user.isLoggedIn && clientId && gWin.google?.accounts?.id) {
-      try {
-        gWin.google.accounts.id.initialize({
-          client_id: clientId,
-          use_fedcm_for_prompt: false,
-          auto_select: false,
-          callback: (response: { credential?: string }) => {
-            if (response.credential) {
-              const googleUser = parseGoogleJwt(response.credential);
-              if (googleUser) {
-                const res = handleGoogleAuthSuccess(googleUser);
-                if (res.success) {
-                  setAuthModalOpen(false);
-                  handleAuthSuccess(res.account.identifier, res.account, res.account.identifier === 'clipxbet@gmail.com');
-                }
-              }
-            }
-          },
-        });
-      } catch (err) {
-        console.warn('[GIS global init note]:', err);
-      }
+  const handleOpenAuth = () => {
+    if (user.isLoggedIn) {
+      setProfileModalOpen(true);
     }
-  }, [user.isLoggedIn]);
-
-  // Toast notification state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  // Active navigation tab
-  const [activeNavTab, setActiveNavTab] = useState<NavTab>('home');
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
-  };
-
-  const handleOpenAuth = (mode: AuthMode = 'login') => {
-    setAuthMode(mode);
-    setAuthModalOpen(true);
   };
 
   const handleRequireAuth = () => {
     showToast('⚠️ Please Sign In with Google first to play and wager USDT!');
-    handleOpenAuth('login');
-  };
-
-  const handleAuthSuccess = (identifier: string, updatedProfile?: any, isAdmin?: boolean) => {
-    if (isAdmin || identifier.toLowerCase() === 'clipxbet@gmail.com') {
-      const adminSess = getAdminSession();
-      setAdminSession(adminSess);
-      const adminProfile: UserProfile = {
-        isLoggedIn: true,
-        isAdmin: true,
-        emailOrPhone: 'clipxbet@gmail.com',
-        username: 'MasterAdmin',
-        name: 'Master Admin',
-        usdtBalance: 99999.0,
-        vipLevel: 'Diamond',
-        vipProgress: 100,
-        trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
-        bonusClaimed: true,
-        kycStatus: 'Verified (Global Tier 1)',
-        countryCode: 'INT',
-        countryName: 'Admin Super Control (Curacao #8048)',
-        isAllowedJurisdiction: true,
-      };
-      setUser(adminProfile);
-      syncUserProfile(adminProfile);
-      setAdminPanelOpen(true);
-      showToast('👑 Master Admin Authenticated! Opened Super Admin Dashboard.');
-      return;
-    }
-
-    if (updatedProfile) {
-      const profileToSet: UserProfile = {
-        isLoggedIn: true,
-        isAdmin: false,
-        emailOrPhone: updatedProfile.emailOrPhone || updatedProfile.identifier || identifier,
-        name: updatedProfile.name || identifier.split('@')[0],
-        picture: updatedProfile.picture || updatedProfile.avatarUrl,
-        usdtBalance: typeof updatedProfile.usdtBalance === 'number' ? updatedProfile.usdtBalance : 0.0,
-        vipLevel: updatedProfile.vipLevel || 'Bronze',
-        vipProgress: typeof updatedProfile.vipProgress === 'number' ? updatedProfile.vipProgress : 0,
-        trc20Address: updatedProfile.trc20Address || 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
-        bonusClaimed: !!updatedProfile.bonusClaimed,
-        kycStatus: updatedProfile.kycStatus || 'Verified (Global Tier 1)',
-        countryCode: updatedProfile.countryCode || 'INT',
-        countryName: updatedProfile.countryName || 'International (Curacao #8048)',
-        isAllowedJurisdiction: true,
-      };
-      setUser(profileToSet);
-      syncUserProfile(profileToSet);
-      showToast(`🎉 Welcome, ${profileToSet.name}! Google account linked.`);
-    } else {
-      const isEmail = identifier.includes('@');
-      const displayName = isEmail ? identifier.split('@')[0] : `CryptoVIP #${identifier.slice(-4)}`;
-      
-      const newProfile: UserProfile = {
-        isLoggedIn: true,
-        emailOrPhone: identifier,
-        name: displayName,
-        usdtBalance: 0.0,
-        vipLevel: 'Bronze',
-        vipProgress: 0,
-        trc20Address: 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H',
-        bonusClaimed: false,
-        kycStatus: 'Verified (Global Tier 1)',
-        countryCode: 'INT',
-        countryName: 'International (Curacao #8048)',
-        isAllowedJurisdiction: true,
-      };
-      setUser(newProfile);
-      syncUserProfile(newProfile);
-      showToast(`🎉 Signed in successfully! Deposit USDT to start playing.`);
+    if (!user.isLoggedIn) {
+      // Protected - handled by GoogleLoginPage
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await logOutFromFirebase();
+    } catch (err) {
+      console.warn('[Firebase Auth] Logout error:', err);
+    }
     clearActiveSession();
     clearAdminSession();
     setAdminSession(null);
-    const gWin = window as any;
-    if (gWin.google?.accounts?.id) {
-      try {
-        gWin.google.accounts.id.disableAutoSelect();
-      } catch (e) {
-        // ignore
-      }
-    }
     setUser({
       isLoggedIn: false,
       emailOrPhone: '',
@@ -251,7 +202,7 @@ export default function App() {
       countryName: 'International (Curacao #8048)',
       isAllowedJurisdiction: true,
     });
-    showToast('Logged out of Google account safely.');
+    showToast('👋 Logged out of Google account safely.');
   };
 
   const handleLogoutAdmin = () => {
@@ -322,11 +273,10 @@ export default function App() {
       return updated;
     });
 
-    // Record into Admin Panel's queue (this also records the 'pending' transaction into history)
     submitWithdrawalRequest({
-      userId: user.emailOrPhone || 'user_' + Date.now(),
+      userId: user.googleId || user.emailOrPhone || 'user_' + Date.now(),
       userName: user.name || user.username || 'Casino Player',
-      userEmail: user.emailOrPhone || 'player@clipbetx.io',
+      userEmail: user.googleEmail || user.emailOrPhone || 'player@clipbetx.io',
       amount: amount,
       network: network || 'TRC20',
       trc20Address: toAddress,
@@ -358,7 +308,6 @@ export default function App() {
     showToast(`🎁 200% Deposit Match activated! Deposit min $1.00 USDT to claim.`);
   };
 
-  // Directs player to deposit real USDT
   const handleResetBalance = () => {
     setProfileModalOpen(false);
     setDepositModalOpen(true);
@@ -380,6 +329,59 @@ export default function App() {
     }
   };
 
+  // 1. Loading State while checking authentication
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0B] flex flex-col items-center justify-center text-white px-4 selection:bg-[#00e5ff] selection:text-[#001018]">
+        <div className="relative mb-6">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#e11d48] to-[#f97316] flex items-center justify-center shadow-[0_0_35px_rgba(225,29,72,0.4)]">
+            <Plane className="w-8 h-8 text-white -rotate-45 animate-pulse" />
+          </div>
+          <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center">
+            <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+          </div>
+        </div>
+
+        <h2 className="text-2xl font-black tracking-tight text-white flex items-center gap-1.5">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#ffd700]">
+            ClipBetX
+          </span>
+        </h2>
+        <p className="text-xs text-gray-400 mt-2 flex items-center gap-2">
+          <span className="w-3.5 h-3.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+          Checking Google Authentication...
+        </p>
+      </div>
+    );
+  }
+
+  // 2. Unauthenticated State: Show Google Sign-In Page (Protects all app pages)
+  if (!user.isLoggedIn) {
+    return (
+      <>
+        {toastMessage && (
+          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-emerald-500 text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] animate-fade-down flex items-center gap-2 max-w-[90vw] text-center">
+            <span>{toastMessage}</span>
+          </div>
+        )}
+
+        <GoogleLoginPage
+          onSignInSuccess={() => {
+            // onFirebaseAuthStateChange handles auto-login and user creation
+          }}
+          onOpenCompliance={() => setComplianceModalOpen(true)}
+        />
+
+        {/* International Jurisdiction & Legal Compliance Modal */}
+        <JurisdictionModal
+          isOpen={complianceModalOpen}
+          onClose={() => setComplianceModalOpen(false)}
+        />
+      </>
+    );
+  }
+
+  // 3. Authenticated State: Full ClipBetX Platform
   return (
     <div className="min-h-screen bg-[#0A0A0B] text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018]">
       {/* Toast Notification Banner */}
@@ -389,7 +391,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Fixed Header */}
+      {/* Top Fixed Header with Profile and Logout */}
       <Header
         user={user}
         isAdmin={!!adminSession || user.isAdmin}
@@ -409,7 +411,7 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4">
         {activeNavTab === 'games' ? (
-          /* Dedicated Aviator Crypto Crash Screen (Triggered when user clicks Aviator tab) */
+          /* Dedicated Aviator Crypto Crash Screen */
           <AviatorPage
             user={user}
             onBackToHome={() => {
@@ -421,7 +423,7 @@ export default function App() {
             onOpenDeposit={() => setDepositModalOpen(true)}
           />
         ) : (
-          /* Clean Home Screen (No Aviator clutter in home feed) */
+          /* Clean Home Screen */
           <>
             {/* Hero Section */}
             <Hero
@@ -448,7 +450,7 @@ export default function App() {
 
             {/* High-Impact CTA Banner */}
             <CtaBanner 
-              onOpenRegister={() => handleOpenAuth('register')} 
+              onOpenRegister={() => setDepositModalOpen(true)} 
               onOpenDeposit={() => setDepositModalOpen(true)}
               onLaunchAviator={() => {
                 setActiveNavTab('games');
@@ -467,19 +469,7 @@ export default function App() {
         activeTab={activeNavTab}
         onTabChange={handleNavTabChange}
         isLoggedIn={user.isLoggedIn}
-        onOpenAuth={() => handleOpenAuth('register')}
-      />
-
-      {/* Login & Register Modal with Data Persistence */}
-      <AuthModal
-        isOpen={authModalOpen}
-        initialMode={authMode}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={handleAuthSuccess}
-        onOpenCompliance={() => {
-          setAuthModalOpen(false);
-          setComplianceModalOpen(true);
-        }}
+        onOpenAuth={() => setProfileModalOpen(true)}
       />
 
       {/* App Download Modal */}
@@ -525,7 +515,7 @@ export default function App() {
         bonusClaimed={user.bonusClaimed}
       />
 
-      {/* Profile & Wallet Details Modal */}
+      {/* Profile & Wallet Details Modal with Google UID and Logout */}
       <ProfileModal
         isOpen={profileModalOpen}
         user={user}
@@ -534,7 +524,7 @@ export default function App() {
         onClose={() => setProfileModalOpen(false)}
         onLogout={handleLogout}
         onResetBalance={handleResetBalance}
-        onOpenAuth={() => handleOpenAuth('login')}
+        onOpenAuth={() => setProfileModalOpen(true)}
         onOpenDeposit={() => {
           setProfileModalOpen(false);
           setDepositModalOpen(true);

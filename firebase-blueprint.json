@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile document created upon Google sign-in",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "User display name from Google account"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address from Google"
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile picture URL from Google"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when user account was created"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "ISO timestamp of user's most recent login"
+        }
+      },
+      "required": ["uid", "name", "email", "createdAt", "lastLoginAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "User profile document storing basic account info keyed by UID"
+    }
+  }
+}

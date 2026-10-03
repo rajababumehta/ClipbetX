@@ -131,29 +131,19 @@ export const Hero: React.FC<HeroProps> = ({
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 w-full max-w-md mt-4">
             {!isLoggedIn ? (
-              <>
-                <button
-                  id="hero-cta-google-signup"
-                  onClick={() => onOpenAuth('register')}
-                  className="w-full py-3.5 px-5 rounded-xl font-bold text-sm bg-white hover:bg-gray-100 text-[#3c4043] border border-[#dadce0] shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_4px_20px_rgba(66,133,244,0.35)] active:scale-95 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
-                >
-                  <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                    <GoogleGIcon className="w-5 h-5" />
-                  </div>
-                  <span>Sign up with Google</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-extrabold tracking-wide uppercase">
-                    +200%
-                  </span>
-                </button>
-                <button
-                  id="hero-cta-google-signin"
-                  onClick={() => onOpenAuth('login')}
-                  className="w-full sm:w-auto sm:min-w-[120px] py-3.5 px-5 rounded-xl font-bold text-sm border border-gray-700 text-gray-200 bg-[#1A1A1C] hover:bg-gray-800 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Sign In</span>
-                  <ArrowRight className="w-4 h-4 text-[#00e5ff]" />
-                </button>
-              </>
+              <button
+                id="hero-cta-google-continue"
+                onClick={() => onOpenAuth('login')}
+                className="w-full py-3.5 px-6 rounded-xl font-bold text-sm bg-white hover:bg-gray-100 text-[#3c4043] border border-[#dadce0] shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_4px_20px_rgba(66,133,244,0.35)] active:scale-95 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <GoogleGIcon className="w-5 h-5" />
+                </div>
+                <span>Continue with Google</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-extrabold tracking-wide uppercase">
+                  +200%
+                </span>
+              </button>
             ) : (
               <>
                 <button

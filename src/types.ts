@@ -116,9 +116,9 @@ export interface AdminSession {
 
 export interface RegisteredAccount {
   id: string;
-  identifier: string; // email or username or phone or telegram_id
+  identifier: string; // google email or uid
   username: string;
-  password: string; // stored for local account authentication
+  password?: string; // removed - Google Sign-In only
   name: string;
   usdtBalance: number;
   vipLevel: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
