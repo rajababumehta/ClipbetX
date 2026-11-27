@@ -30,6 +30,8 @@ import {
   clearActiveSession,
   getAdminSession,
   clearAdminSession,
+  createAdminSessionForGoogleUser,
+  isSuperAdminEmail,
   submitWithdrawalRequest,
   getUserTransactions,
   recordUserTransaction,
@@ -40,8 +42,12 @@ import {
   triggerTelegramHaptic,
 } from './utils/telegram';
 import {
+  auth,
   onFirebaseAuthStateChange,
   syncUserProfileWithFirestore,
+  subscribeToUserProfile,
+  subscribeToIncomingTransfers,
+  updateUserBalanceInFirestore,
   logOutFromFirebase,
   testFirestoreConnection,
 } from './utils/firebase';
@@ -101,28 +107,121 @@ export default function App() {
   // Initialize WebApp and Firebase Authentication State Listener
   useEffect(() => {
     initTelegramWebApp();
-    testFirestoreConnection();
+    testFirestoreConnection().catch(() => {});
+
+    let unsubProfile: (() => void) | null = null;
+    let unsubTransfers: (() => void) | null = null;
+    let isMounted = true;
+
+    const cleanupFirestoreListeners = () => {
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
+      if (unsubTransfers) {
+        unsubTransfers();
+        unsubTransfers = null;
+      }
+    };
 
     // Subscribe to Firebase Auth state
     const unsubscribe = onFirebaseAuthStateChange(async (firebaseUser) => {
+      cleanupFirestoreListeners();
+
       if (firebaseUser) {
         try {
-          // Sync with Firestore collection users/{uid}
-          await syncUserProfileWithFirestore(firebaseUser);
+          // Sync with Firestore collection users/{uid} & auto-claim any pending admin transfers
+          const { profile: fsProfile, claimedAmount } = await syncUserProfileWithFirestore(firebaseUser);
+          if (!isMounted) return;
 
-          // Sync with local player profile
+          // Sync with local player profile using authoritative Firestore balance/VIP fields
           const synced = syncFirebaseUserSession({
             uid: firebaseUser.uid,
             email: firebaseUser.email,
             displayName: firebaseUser.displayName,
             photoURL: firebaseUser.photoURL,
+            usdtBalance: fsProfile.usdtBalance,
+            vipLevel: fsProfile.vipLevel,
+            vipProgress: fsProfile.vipProgress,
+            trc20Address: fsProfile.trc20Address,
+            bonusClaimed: fsProfile.bonusClaimed,
           });
 
-          setUser(synced);
+          const isStrictAdmin = isSuperAdminEmail(firebaseUser.email) && firebaseUser.emailVerified;
+          setUser({ ...synced, isAdmin: isStrictAdmin });
 
-          if (synced.isAdmin || firebaseUser.email?.toLowerCase() === 'clipxbet@gmail.com') {
-            setAdminSession(getAdminSession());
+          if (isStrictAdmin) {
+            const sess = createAdminSessionForGoogleUser(firebaseUser.email);
+            setAdminSession(sess);
+          } else {
+            clearAdminSession();
+            setAdminSession(null);
+            setAdminPanelOpen(false);
           }
+
+          if (claimedAmount > 0) {
+            showToast(`🎁 Received +$${claimedAmount.toFixed(2)} USDT from Admin!`);
+            recordUserTransaction({
+              id: 'tx_adm_' + Date.now(),
+              type: 'bonus',
+              amount: claimedAmount,
+              currency: 'USDT',
+              network: 'TRC20',
+              status: 'completed',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              adminNotes: 'Direct USDT Transfer from Super Admin',
+            });
+            setTransactions(getUserTransactions());
+          }
+
+          // Subscribe to live Firestore profile/balance updates (e.g. instant Admin transfers)
+          unsubProfile = subscribeToUserProfile(firebaseUser.uid, (liveProfile) => {
+            if (!isMounted) return;
+            setUser((prev) => {
+              if (!prev.isLoggedIn) return prev;
+              const updated: UserProfile = {
+                ...prev,
+                usdtBalance:
+                  typeof liveProfile.usdtBalance === 'number'
+                    ? +liveProfile.usdtBalance.toFixed(2)
+                    : prev.usdtBalance,
+                vipLevel: liveProfile.vipLevel || prev.vipLevel,
+                vipProgress:
+                  typeof liveProfile.vipProgress === 'number'
+                    ? liveProfile.vipProgress
+                    : prev.vipProgress,
+                trc20Address: liveProfile.trc20Address || prev.trc20Address,
+                bonusClaimed:
+                  typeof liveProfile.bonusClaimed === 'boolean'
+                    ? liveProfile.bonusClaimed
+                    : prev.bonusClaimed,
+                isAdmin: isStrictAdmin,
+              };
+              syncUserProfile(updated);
+              return updated;
+            });
+          });
+
+          // Subscribe to live incoming admin transfers
+          unsubTransfers = subscribeToIncomingTransfers(
+            firebaseUser.uid,
+            firebaseUser.email || '',
+            (transfer) => {
+              if (!isMounted) return;
+              showToast(`💸 Received +$${transfer.amount.toFixed(2)} USDT from Admin!`);
+              recordUserTransaction({
+                id: transfer.id || 'tx_adm_' + Date.now(),
+                type: 'bonus',
+                amount: transfer.amount,
+                currency: 'USDT',
+                network: 'TRC20',
+                status: 'completed',
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                adminNotes: transfer.note || 'Direct USDT Transfer from Super Admin',
+              });
+              setTransactions(getUserTransactions());
+            }
+          );
         } catch (err) {
           console.error('[ClipBetX Auth] Error syncing user on state change:', err);
         }
@@ -130,6 +229,7 @@ export default function App() {
         clearActiveSession();
         clearAdminSession();
         setAdminSession(null);
+        setAdminPanelOpen(false);
         setUser({
           isLoggedIn: false,
           emailOrPhone: '',
@@ -145,10 +245,14 @@ export default function App() {
           isAllowedJurisdiction: true,
         });
       }
-      setAuthLoading(false);
+      if (isMounted) setAuthLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      isMounted = false;
+      cleanupFirestoreListeners();
+      unsubscribe();
+    };
   }, []);
 
   // Real-time synchronization of transactions across Admin actions and user actions
@@ -213,7 +317,7 @@ export default function App() {
     showToast('🔒 Master Admin logged out safely.');
   };
 
-  // Game winnings / losses update with Persistent Storage synchronization
+  // Game winnings / losses update with Persistent Storage & Firestore synchronization
   const handleUpdateBalance = (amount: number, type: 'bet_win' | 'bet_loss', gameTitle?: string) => {
     setUser((prev) => {
       const updated: UserProfile = {
@@ -224,6 +328,11 @@ export default function App() {
       return updated;
     });
 
+    const uid = auth.currentUser?.uid || user.googleId;
+    if (uid) {
+      void updateUserBalanceInFirestore(uid, amount);
+    }
+
     if (type === 'bet_win' && amount > 0) {
       showToast(`🎉 Won +$${amount.toFixed(2)} USDT on ${gameTitle || 'game'}! (Saved to Account)`);
     }
@@ -231,6 +340,7 @@ export default function App() {
 
   // Crypto Deposit handler
   const handleDeposit = (amount: number, network: CryptoNetwork, txHash: string) => {
+    const nextVipProgress = Math.min(100, user.vipProgress + 15);
     setUser((prev) => {
       const updated: UserProfile = {
         ...prev,
@@ -240,6 +350,11 @@ export default function App() {
       syncUserProfile(updated);
       return updated;
     });
+
+    const uid = auth.currentUser?.uid || user.googleId;
+    if (uid) {
+      void updateUserBalanceInFirestore(uid, amount, { vipProgress: nextVipProgress });
+    }
 
     const newTx: Transaction = {
       id: 'tx_dep_' + Date.now(),
@@ -273,6 +388,11 @@ export default function App() {
       return updated;
     });
 
+    const uid = auth.currentUser?.uid || user.googleId;
+    if (uid) {
+      void updateUserBalanceInFirestore(uid, -amount);
+    }
+
     submitWithdrawalRequest({
       userId: user.googleId || user.emailOrPhone || 'user_' + Date.now(),
       userName: user.name || user.username || 'Casino Player',
@@ -301,6 +421,11 @@ export default function App() {
       syncUserProfile(updated);
       return updated;
     });
+
+    const uid = auth.currentUser?.uid || user.googleId;
+    if (uid) {
+      void updateUserBalanceInFirestore(uid, 0, { bonusClaimed: true, vipLevel: 'Gold' });
+    }
 
     setBonusModalOpen(false);
     setDepositModalOpen(true);
@@ -382,6 +507,13 @@ export default function App() {
   }
 
   // 3. Authenticated State: Full ClipBetX Platform
+  const isStrictAdmin = Boolean(
+    user.isLoggedIn &&
+      adminSession &&
+      isSuperAdminEmail(adminSession.adminEmail) &&
+      isSuperAdminEmail(user.googleEmail || user.email || user.emailOrPhone)
+  );
+
   return (
     <div className="min-h-screen bg-[#0A0A0B] text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018]">
       {/* Toast Notification Banner */}
@@ -394,8 +526,10 @@ export default function App() {
       {/* Top Fixed Header with Profile and Logout */}
       <Header
         user={user}
-        isAdmin={!!adminSession || user.isAdmin}
-        onOpenAdmin={() => setAdminPanelOpen(true)}
+        isAdmin={isStrictAdmin}
+        onOpenAdmin={() => {
+          if (isStrictAdmin) setAdminPanelOpen(true);
+        }}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
         onNavigateHome={() => {
@@ -519,8 +653,10 @@ export default function App() {
       <ProfileModal
         isOpen={profileModalOpen}
         user={user}
-        isAdmin={!!adminSession || user.isAdmin}
-        onOpenAdmin={() => setAdminPanelOpen(true)}
+        isAdmin={isStrictAdmin}
+        onOpenAdmin={() => {
+          if (isStrictAdmin) setAdminPanelOpen(true);
+        }}
         onClose={() => setProfileModalOpen(false)}
         onLogout={handleLogout}
         onResetBalance={handleResetBalance}
@@ -535,13 +671,15 @@ export default function App() {
         }}
       />
 
-      {/* Super Admin Control Panel Modal (Restricted & Secure) */}
-      <AdminPanelModal
-        isOpen={adminPanelOpen}
-        onClose={() => setAdminPanelOpen(false)}
-        adminSession={adminSession}
-        onLogoutAdmin={handleLogoutAdmin}
-      />
+      {/* Super Admin Control Panel Modal (Strictly restricted to rajababum426@gmail.com) */}
+      {isStrictAdmin && (
+        <AdminPanelModal
+          isOpen={adminPanelOpen}
+          onClose={() => setAdminPanelOpen(false)}
+          adminSession={adminSession}
+          onLogoutAdmin={handleLogoutAdmin}
+        />
+      )}
 
       {/* International Jurisdiction & Legal Compliance Modal */}
       <JurisdictionModal

@@ -48,8 +48,16 @@ import {
   getDepositRecords,
   updateDepositRecordStatus,
   verifyTronTxOnChain,
-  DEFAULT_TRC20_ADDRESS,
 } from '../utils/storage';
+import {
+  SUPER_ADMIN_EMAIL,
+  isSuperAdminEmail,
+  fetchAllUsersFromFirestore,
+  fetchAllTransfersFromFirestore,
+  adminSendUsdtToUserByEmail,
+  FirebaseUserProfile,
+  FirestoreTransferRecord,
+} from '../utils/firebase';
 
 interface AdminPanelModalProps {
   isOpen: boolean;
@@ -64,10 +72,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   adminSession,
   onLogoutAdmin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'withdrawals' | 'deposits' | 'users' | 'security'>('withdrawals');
+  const [activeTab, setActiveTab] = useState<'send' | 'withdrawals' | 'deposits' | 'users' | 'security'>('send');
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [deposits, setDeposits] = useState<DepositRecord[]>([]);
   const [users, setUsers] = useState<RegisteredAccount[]>([]);
+  const [firestoreUsers, setFirestoreUsers] = useState<FirebaseUserProfile[]>([]);
+  const [transfers, setTransfers] = useState<FirestoreTransferRecord[]>([]);
+  const [isLoadingFirestore, setIsLoadingFirestore] = useState(false);
+
+  // Send USDT to User state
+  const [targetEmailInput, setTargetEmailInput] = useState('');
+  const [sendAmountInput, setSendAmountInput] = useState('');
+  const [sendNoteInput, setSendNoteInput] = useState('');
+  const [isSendingUsdt, setIsSendingUsdt] = useState(false);
+  const [sendFeedback, setSendFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(getPlatformSettings());
   const [adminAddressInput, setAdminAddressInput] = useState<string>(getPlatformSettings().adminTrc20Address);
   const [minDepositInput, setMinDepositInput] = useState<number>(getPlatformSettings().minDepositUsdt || 1.0);
@@ -80,15 +99,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [customTxInput, setCustomTxInput] = useState('');
   const [rejectReasonInput, setRejectReasonInput] = useState('Verification required');
-  const [showQrAddress, setShowQrAddress] = useState<string | null>(null);
 
   // Quick On-Chain Verifier state for Admin
   const [adminVerifyInput, setAdminVerifyInput] = useState('');
   const [adminVerifyResult, setAdminVerifyResult] = useState<OnChainVerificationResult | null>(null);
   const [isAdminVerifying, setIsAdminVerifying] = useState(false);
 
-  // Load data
-  const loadData = () => {
+  // Load local & Firestore data
+  const loadData = async () => {
     setWithdrawals(getWithdrawalRequests());
     setDeposits(getDepositRecords());
     setUsers(getRegisteredAccounts());
@@ -97,32 +115,87 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setAdminAddressInput(settings.adminTrc20Address);
     setMinDepositInput(settings.minDepositUsdt || 1.0);
     setMinWithdrawInput(settings.minWithdrawUsdt || 10.0);
+
+    if (isSuperAdminEmail(adminSession?.adminEmail)) {
+      setIsLoadingFirestore(true);
+      try {
+        const [fsUsers, fsTransfers] = await Promise.all([
+          fetchAllUsersFromFirestore(),
+          fetchAllTransfersFromFirestore(),
+        ]);
+        setFirestoreUsers(fsUsers);
+        setTransfers(fsTransfers);
+      } catch (err) {
+        console.warn('[AdminPanel] Firestore fetch warning:', err);
+      } finally {
+        setIsLoadingFirestore(false);
+      }
+    }
   };
 
-
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && isSuperAdminEmail(adminSession?.adminEmail)) {
       loadData();
     }
-  }, [isOpen]);
+  }, [isOpen, adminSession?.adminEmail]);
 
-  // Calculations
+  const handleSendUsdtSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendFeedback(null);
+
+    const cleanEmail = targetEmailInput.trim().toLowerCase();
+    const numericAmount = parseFloat(sendAmountInput);
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSendFeedback({ type: 'error', text: 'Please enter a valid user Gmail / email address.' });
+      return;
+    }
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      setSendFeedback({ type: 'error', text: 'Please enter a valid USDT amount greater than 0.' });
+      return;
+    }
+
+    setIsSendingUsdt(true);
+    try {
+      const result = await adminSendUsdtToUserByEmail({
+        targetEmail: cleanEmail,
+        amount: numericAmount,
+        note: sendNoteInput.trim() || 'Direct Transfer by Super Admin',
+      });
+      setSendFeedback({ type: 'success', text: result.message });
+      setActionSuccessMsg(`✅ ${result.message}`);
+      setSendAmountInput('');
+      setSendNoteInput('');
+      await loadData();
+      setTimeout(() => setActionSuccessMsg(null), 5000);
+    } catch (err: any) {
+      setSendFeedback({
+        type: 'error',
+        text: err?.message || 'Failed to send USDT. Please verify Firebase permissions and try again.',
+      });
+    } finally {
+      setIsSendingUsdt(false);
+    }
+  };
+
+  // Calculations (use live Firestore users when available)
   const stats = useMemo(() => {
     const pending = withdrawals.filter((w) => w.status === 'pending');
     const completed = withdrawals.filter((w) => w.status === 'completed');
     const totalPendingAmount = pending.reduce((acc, curr) => acc + curr.amount, 0);
     const totalCompletedAmount = completed.reduce((acc, curr) => acc + curr.amount, 0);
-    const totalUserBalance = users.reduce((acc, curr) => acc + curr.usdtBalance, 0);
+    const activeUsersList = firestoreUsers.length > 0 ? firestoreUsers : users;
+    const totalUserBalance = activeUsersList.reduce((acc, curr) => acc + (curr.usdtBalance || 0), 0);
 
     return {
       pendingCount: pending.length,
       totalPendingAmount,
       completedCount: completed.length,
       totalCompletedAmount,
-      totalUsers: users.length,
+      totalUsers: activeUsersList.length,
       totalUserBalance,
     };
-  }, [withdrawals, users]);
+  }, [withdrawals, users, firestoreUsers]);
 
   const depositStats = useMemo(() => {
     const pending = deposits.filter((d) => d.status === 'pending');
@@ -303,7 +376,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  // Strict authorization gate: ONLY rajababum426@gmail.com can render the Admin Panel
+  if (!isOpen || !isSuperAdminEmail(adminSession?.adminEmail)) return null;
 
   return (
     <div
@@ -330,7 +404,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-400">
                 <span className="text-emerald-400 font-mono font-semibold">
-                  {adminSession?.adminEmail || 'clipxbet@gmail.com'}
+                  {SUPER_ADMIN_EMAIL}
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1 text-[11px] text-gray-400">
@@ -430,10 +504,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         </div>
 
         {/* Tab Selection */}
-        <div className="px-4 pt-3 bg-[#111114] border-b border-gray-800 flex gap-2">
+        <div className="px-4 pt-3 bg-[#111114] border-b border-gray-800 flex gap-2 overflow-x-auto">
+          <button
+            id="admin-tab-send"
+            onClick={() => setActiveTab('send')}
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+              activeTab === 'send'
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-gray-400 hover:text-white'
+            }`}
+          >
+            <Send className="w-4 h-4" />
+            <span>Send USDT to User</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+              activeTab === 'users'
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-gray-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Registered Players ({firestoreUsers.length || users.length})</span>
+          </button>
+
           <button
             onClick={() => setActiveTab('withdrawals')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
               activeTab === 'withdrawals'
                 ? 'border-emerald-400 text-emerald-400'
                 : 'border-transparent text-gray-400 hover:text-white'
@@ -450,14 +549,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
           <button
             onClick={() => setActiveTab('deposits')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
               activeTab === 'deposits'
                 ? 'border-emerald-400 text-emerald-400'
                 : 'border-transparent text-gray-400 hover:text-white'
             }`}
           >
             <Wallet className="w-4 h-4" />
-            <span>Deposit Vault & TronScan ({deposits.length})</span>
+            <span>Deposit Vault ({deposits.length})</span>
             {depositStats.pendingCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black">
                 {depositStats.pendingCount}
@@ -466,32 +565,240 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('users')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-              activeTab === 'users'
-                ? 'border-emerald-400 text-emerald-400'
-                : 'border-transparent text-gray-400 hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Registered Players ({users.length})</span>
-          </button>
-
-          <button
             onClick={() => setActiveTab('security')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            className={`pb-2.5 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
               activeTab === 'security'
                 ? 'border-emerald-400 text-emerald-400'
                 : 'border-transparent text-gray-400 hover:text-white'
             }`}
           >
             <Key className="w-4 h-4" />
-            <span>Admin Security & Protocol</span>
+            <span>Admin Security</span>
           </button>
         </div>
 
         {/* Main Content Area */}
         <div className="p-3 sm:p-5 flex-1 overflow-y-auto space-y-4">
+          {/* SEND USDT TO USER TAB */}
+          {activeTab === 'send' && (
+            <div className="space-y-5">
+              {/* Send Form Card */}
+              <form
+                onSubmit={handleSendUsdtSubmit}
+                className="p-4 sm:p-6 rounded-2xl bg-gradient-to-br from-[#13181a] to-[#111115] border border-emerald-500/40 shadow-[0_0_25px_rgba(16,185,129,0.12)] space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                      <Send className="w-4 h-4 text-emerald-400" />
+                      <span>Send USDT Directly to User Account</span>
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Enter any user&apos;s Google email address and amount. Funds are credited immediately to their live ClipBetX balance.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono font-bold self-start">
+                    INSTANT FIRESTORE SYNC
+                  </span>
+                </div>
+
+                {sendFeedback && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                      sendFeedback.type === 'success'
+                        ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-200'
+                        : 'bg-red-950/50 border-red-500/50 text-red-200'
+                    }`}
+                  >
+                    {sendFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    )}
+                    <span className="font-semibold leading-relaxed">{sendFeedback.text}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {/* Email Address Input */}
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      User Email Address (Gmail)
+                    </label>
+                    <input
+                      id="admin-send-email-input"
+                      type="email"
+                      required
+                      value={targetEmailInput}
+                      onChange={(e) => setTargetEmailInput(e.target.value)}
+                      placeholder="e.g. player@gmail.com"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0E] border border-gray-700 text-sm text-white placeholder-gray-500 font-mono focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
+
+                  {/* Amount Input */}
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Amount to Send (USDT)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-emerald-400 font-black">$</span>
+                      <input
+                        id="admin-send-amount-input"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={sendAmountInput}
+                        onChange={(e) => setSendAmountInput(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full pl-8 pr-16 py-2.5 rounded-xl bg-[#0B0B0E] border border-gray-700 text-sm text-emerald-400 placeholder-gray-500 font-mono font-bold focus:outline-none focus:border-emerald-400"
+                      />
+                      <span className="absolute right-3.5 top-2.5 text-xs font-bold text-gray-400 font-mono">
+                        USDT
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Amount Pills */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-gray-400 font-semibold">Quick Amounts:</span>
+                  {[10, 25, 50, 100, 250, 500, 1000].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setSendAmountInput(String(amt))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                        Number(sendAmountInput) === amt
+                          ? 'bg-emerald-500 text-black'
+                          : 'bg-[#1A1A22] hover:bg-gray-800 text-gray-300 border border-gray-700'
+                      }`}
+                    >
+                      +${amt}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Optional Note + Submit Button */}
+                <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                  <input
+                    id="admin-send-note-input"
+                    type="text"
+                    value={sendNoteInput}
+                    onChange={(e) => setSendNoteInput(e.target.value)}
+                    placeholder="Optional note (e.g. Direct Balance Credit / Bonus)"
+                    maxLength={300}
+                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0B0B0E] border border-gray-700 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    id="admin-send-submit-btn"
+                    type="submit"
+                    disabled={isSendingUsdt}
+                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-[#00e5ff] text-[#001018] text-sm font-black hover:brightness-110 disabled:opacity-60 flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.3)] active:scale-[0.98] transition-all cursor-pointer shrink-0"
+                  >
+                    {isSendingUsdt ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Sending...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        <span>Send</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Quick Pick Registered Users */}
+                {firestoreUsers.length > 0 && (
+                  <div className="pt-3 border-t border-gray-800/80 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-gray-400">
+                      <span className="font-semibold">Quick Select Registered User:</span>
+                      <span>Click any email to auto-fill</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                      {firestoreUsers.map((u) => (
+                        <button
+                          key={u.uid}
+                          type="button"
+                          onClick={() => setTargetEmailInput(u.email)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                            targetEmailInput.trim().toLowerCase() === u.email.toLowerCase()
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                              : 'bg-[#16161B] border-gray-800 text-gray-300 hover:border-gray-600'
+                          }`}
+                        >
+                          <span>{u.email}</span>
+                          <span className="text-emerald-400 font-bold">(${u.usdtBalance.toFixed(2)})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </form>
+
+              {/* Recent Admin Transfers Log */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                    Recent Admin Transfers ({transfers.length})
+                  </h4>
+                  {isLoadingFirestore && (
+                    <span className="text-[11px] text-emerald-400 flex items-center gap-1">
+                      <RefreshCw className="w-3 h-3 animate-spin" /> Syncing...
+                    </span>
+                  )}
+                </div>
+
+                {transfers.length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-[#141418] border border-gray-800 text-center text-xs text-gray-500">
+                    No transfers sent yet. Enter a user&apos;s email and amount above to credit their account instantly.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-gray-800 bg-[#131317]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#18181E] text-gray-400 border-b border-gray-800 font-bold">
+                        <tr>
+                          <th className="p-3">Recipient Email</th>
+                          <th className="p-3">Amount</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3">Note</th>
+                          <th className="p-3">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-800/60 text-gray-300">
+                        {transfers.map((txf) => (
+                          <tr key={txf.id} className="hover:bg-[#1A1A20]">
+                            <td className="p-3 font-mono text-white font-semibold">{txf.toEmail}</td>
+                            <td className="p-3 font-mono font-black text-emerald-400">
+                              +${Number(txf.amount).toFixed(2)} USDT
+                            </td>
+                            <td className="p-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  txf.status === 'completed'
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                }`}
+                              >
+                                {txf.status === 'completed' ? 'Credited' : 'Pending Login'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-gray-400 max-w-[200px] truncate">{txf.note}</td>
+                            <td className="p-3 text-gray-500 font-mono text-[11px]">
+                              {txf.createdAt ? txf.createdAt.replace('T', ' ').slice(0, 16) : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {activeTab === 'withdrawals' && (
             <>
               {/* Controls: Search and Filter */}
@@ -1066,10 +1373,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <div className="space-y-3">
               <div className="flex justify-between items-center mb-1">
                 <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                  Registered Casino Users Database
+                  Live Firestore Registered Players
                 </h3>
                 <span className="text-xs text-emerald-400 font-mono font-bold">
-                  {users.length} Total Users
+                  {firestoreUsers.length} Firebase Users
                 </span>
               </div>
 
@@ -1077,41 +1384,63 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#18181E] text-gray-400 border-b border-gray-800 font-bold">
                     <tr>
-                      <th className="p-3">Player / Username</th>
-                      <th className="p-3">Email / ID</th>
+                      <th className="p-3">Player</th>
+                      <th className="p-3">Google Email</th>
                       <th className="p-3">USDT Balance</th>
                       <th className="p-3">VIP Tier</th>
-                      <th className="p-3">TRC-20 Wallet</th>
-                      <th className="p-3">KYC Status</th>
-                      <th className="p-3">Registered Date</th>
+                      <th className="p-3">Role</th>
+                      <th className="p-3">Last Login</th>
+                      <th className="p-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-800/60 text-gray-300">
-                    {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-[#1A1A20] transition-colors">
+                    {firestoreUsers.map((u) => (
+                      <tr key={u.uid} className="hover:bg-[#1A1A20] transition-colors">
                         <td className="p-3 font-bold text-white flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-[10px] font-mono">
-                            {u.name.charAt(0)}
-                          </span>
+                          {u.photoURL ? (
+                            <img src={u.photoURL} alt={u.name} className="w-6 h-6 rounded-full object-cover" />
+                          ) : (
+                            <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-[10px] font-mono">
+                              {(u.name || u.email || 'U').charAt(0).toUpperCase()}
+                            </span>
+                          )}
                           <span>{u.name}</span>
                         </td>
-                        <td className="p-3 font-mono text-gray-400">{u.identifier}</td>
+                        <td className="p-3 font-mono text-gray-300">{u.email}</td>
                         <td className="p-3 font-mono font-bold text-emerald-400">
-                          ${u.usdtBalance.toFixed(2)} USDT
+                          ${(u.usdtBalance || 0).toFixed(2)} USDT
                         </td>
                         <td className="p-3">
                           <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[10px] font-bold">
-                            {u.vipLevel}
+                            {u.vipLevel || 'Bronze'}
                           </span>
                         </td>
-                        <td className="p-3 font-mono text-[11px] text-gray-400">
-                          {u.trc20Address ? `${u.trc20Address.slice(0, 8)}...${u.trc20Address.slice(-6)}` : 'Default Vault'}
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              isSuperAdminEmail(u.email)
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-gray-800 text-gray-400'
+                            }`}
+                          >
+                            {isSuperAdminEmail(u.email) ? 'ADMIN' : 'PLAYER'}
+                          </span>
                         </td>
-                        <td className="p-3 text-[11px] text-emerald-400">
-                          {u.kycStatus}
+                        <td className="p-3 text-[11px] text-gray-500 font-mono">
+                          {u.lastLoginAt ? u.lastLoginAt.substring(0, 10) : 'Today'}
                         </td>
-                        <td className="p-3 text-[11px] text-gray-500">
-                          {u.createdAt ? u.createdAt.substring(0, 10) : 'Today'}
+                        <td className="p-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTargetEmailInput(u.email);
+                              setActiveTab('send');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>Send USDT</span>
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -1126,16 +1455,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <div className="p-4 rounded-xl bg-[#141418] border border-gray-800 space-y-3">
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <Key className="w-4 h-4 text-emerald-400" />
-                  Admin Credentials Configuration & Verification
+                  Admin Access Control (Google Sign-In Only)
                 </h4>
                 <div className="p-3 rounded-xl bg-[#0D0D10] border border-gray-800 space-y-2 text-xs font-mono">
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Master Admin Email:</span>
-                    <span className="text-emerald-400 font-bold">clipxbet@gmail.com</span>
+                    <span className="text-gray-400">Authorized Super Admin Gmail:</span>
+                    <span className="text-emerald-400 font-bold">{SUPER_ADMIN_EMAIL}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Master Access Condition:</span>
-                    <span className="text-cyan-400 font-bold">Encrypted Token AI12XCLIP (Strict match)</span>
+                    <span className="text-gray-400">Authentication Method:</span>
+                    <span className="text-cyan-400 font-bold">Firebase Google OAuth (Verified Email Only)</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-400">Session Status:</span>
@@ -1143,20 +1472,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </div>
                 <p className="text-xs text-gray-400">
-                  Access to this panel is strictly protected. Only requests authenticated with <code className="text-emerald-300">clipxbet@gmail.com</code> and password <code className="text-emerald-300">AI12XCLIP</code> can view or execute Tron TRC-20 payouts.
+                  Access to this panel is strictly protected by both application logic and Firestore Security Rules. Only the Google account <code className="text-emerald-300">{SUPER_ADMIN_EMAIL}</code> can open this panel or send USDT balances to users.
                 </p>
               </div>
 
               <div className="p-4 rounded-xl bg-[#141418] border border-gray-800 space-y-3">
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-cyan-400" />
-                  Tron TRC-20 Settlement Security Policy
+                  Tron TRC-20 & Direct Transfer Security Policy
                 </h4>
                 <ul className="text-xs text-gray-400 space-y-2 list-disc list-inside">
+                  <li>Direct admin-to-user USDT transfers execute atomically via Firestore transactions.</li>
                   <li>Minimum withdrawal limit enforced: $10.00 USDT.</li>
                   <li>All TRC-20 addresses are validated with standard Tron Base58 checksums.</li>
-                  <li>Rejecting a request automatically credits the funds back to the player's account.</li>
-                  <li>All actions are written to persistent tamper-resistant local records.</li>
+                  <li>Rejecting a withdrawal request automatically credits the funds back to the player&apos;s account.</li>
                 </ul>
               </div>
             </div>

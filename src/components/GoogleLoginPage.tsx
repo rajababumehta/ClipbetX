@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Sparkles, Plane, AlertCircle, RefreshCw, Lock, Zap } from 'lucide-react';
-import { signInWithGoogle } from '../utils/firebase';
+import React, { useState, useEffect, useRef } from 'react';
+import { ShieldCheck, Sparkles, Plane, AlertCircle, RefreshCw, Lock, Zap, ExternalLink, Copy, Check, Info } from 'lucide-react';
+import {
+  signInWithGoogle,
+  signInWithGoogleCredential,
+  FIREBASE_PROJECT_ID,
+  FIREBASE_OAUTH_CLIENT_ID,
+} from '../utils/firebase';
 
 interface GoogleLoginPageProps {
   onSignInSuccess: () => void;
@@ -13,9 +18,73 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
 }) => {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+  const [gisAvailable, setGisAvailable] = useState(false);
+
+  const gisButtonRef = useRef<HTMLDivElement>(null);
+  const currentDomain = typeof window !== 'undefined' ? window.location.hostname : '';
+  const firebaseSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
+
+  // Initialize official Google Identity Services as an auxiliary flow
+  useEffect(() => {
+    const clientId = FIREBASE_OAUTH_CLIENT_ID || (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    const gWin = window as any;
+
+    if (clientId && gWin.google?.accounts?.id) {
+      try {
+        gWin.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response: { credential?: string }) => {
+            if (response.credential) {
+              setLoading(true);
+              setErrorMessage(null);
+              setErrorCode(null);
+              try {
+                await signInWithGoogleCredential(response.credential);
+                onSignInSuccess();
+              } catch (err: any) {
+                console.error('[GIS Credential Auth] Error:', err);
+                setErrorMessage(err?.message || 'Failed to authenticate Google credential.');
+                setErrorCode(err?.code || null);
+              } finally {
+                setLoading(false);
+              }
+            }
+          },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+
+        if (gisButtonRef.current) {
+          gWin.google.accounts.id.renderButton(gisButtonRef.current, {
+            theme: 'outline',
+            size: 'large',
+            text: 'continue_with',
+            shape: 'pill',
+            width: 320,
+          });
+          setGisAvailable(true);
+        }
+      } catch (err) {
+        console.warn('[GIS SDK Warning]:', err);
+      }
+    }
+  }, [onSignInSuccess]);
+
+  const handleCopyDomain = () => {
+    try {
+      navigator.clipboard.writeText(currentDomain);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 3000);
+    } catch {
+      // Fallback
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setErrorMessage(null);
+    setErrorCode(null);
     setLoading(true);
 
     try {
@@ -23,10 +92,24 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
       onSignInSuccess();
     } catch (err: any) {
       console.error('[GoogleLoginPage] Sign-in error:', err);
+      const code = err?.code || '';
+      setErrorCode(code);
       setErrorMessage(
         err?.message ||
           'Failed to sign in with Google. Please check your browser popup settings and try again.'
       );
+
+      // If domain unauthorized and GIS is available, trigger GIS prompt as alternative
+      if (code === 'auth/unauthorized-domain') {
+        const gWin = window as any;
+        if (gWin.google?.accounts?.id) {
+          try {
+            gWin.google.accounts.id.prompt();
+          } catch (e) {
+            // ignore
+          }
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -66,7 +149,7 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
 
       {/* Center Container: Centered Login Card */}
       <main className="flex-1 flex items-center justify-center px-4 py-6 z-10">
-        <div className="w-full max-w-md bg-[#121215]/90 border border-gray-800/90 rounded-2xl sm:rounded-3xl p-6 sm:p-8 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.7)] relative overflow-hidden">
+        <div className="w-full max-w-lg bg-[#121215]/95 border border-gray-800/90 rounded-2xl sm:rounded-3xl p-6 sm:p-8 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.7)] relative overflow-hidden">
           {/* Card subtle top accent line */}
           <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#00e5ff] to-transparent opacity-80" />
 
@@ -92,8 +175,80 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
             </p>
           </div>
 
-          {/* Error Banner */}
-          {errorMessage && (
+          {/* Dedicated Step-by-Step Helper for `auth/unauthorized-domain` */}
+          {errorCode === 'auth/unauthorized-domain' ? (
+            <div className="mb-6 p-4 rounded-2xl bg-amber-950/40 border border-amber-500/50 text-amber-200 text-xs shadow-lg animate-fadeIn text-left">
+              <div className="flex items-center gap-2 mb-2 font-bold text-amber-300 text-sm">
+                <Info className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Domain Authorization Required in Firebase</span>
+              </div>
+              <p className="text-amber-200/90 leading-relaxed text-[11px] mb-3">
+                Firebase Authentication blocks popups until the hosting domain is added to your project&apos;s{' '}
+                <strong className="text-white">Authorized domains</strong> list.
+              </p>
+
+              {/* Current Domain Box with 1-Click Copy */}
+              <div className="mb-3 p-2.5 rounded-xl bg-[#0e0e10] border border-amber-500/30 flex items-center justify-between gap-2">
+                <div className="truncate">
+                  <span className="text-[10px] text-gray-400 block font-sans">Domain to authorize:</span>
+                  <span className="font-mono text-emerald-300 text-xs font-bold truncate select-all">
+                    {currentDomain}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyDomain}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                >
+                  {copiedDomain ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-400">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Step-by-step instructions */}
+              <ol className="space-y-1.5 text-[11px] text-amber-200/90 pl-4 list-decimal mb-3.5">
+                <li>
+                  Click below to open{' '}
+                  <span className="font-semibold text-white">Firebase Console &rarr; Auth Settings</span>.
+                </li>
+                <li>
+                  Under <strong className="text-white">Authorized domains</strong>, click{' '}
+                  <strong className="text-emerald-300">Add domain</strong> and paste the copied domain.
+                </li>
+                <li>Click <strong className="text-white">Save</strong>, then click <strong className="text-white">Retry with Google</strong>.</li>
+              </ol>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <a
+                  href={firebaseSettingsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all"
+                >
+                  <span>Open Firebase Auth Settings</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="py-2 px-4 rounded-xl bg-[#1c1c22] hover:bg-[#282830] border border-amber-500/40 text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Retry with Google</span>
+                </button>
+              </div>
+            </div>
+          ) : errorMessage ? (
+            /* General Error Banner */
             <div className="mb-5 p-3.5 rounded-xl bg-red-950/40 border border-red-500/40 text-red-200 text-xs flex items-start gap-2.5 animate-fadeIn">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <div className="flex-1">
@@ -108,9 +263,9 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
                 </button>
               </div>
             </div>
-          )}
+          ) : null}
 
-          {/* Main Action: Continue with Google */}
+          {/* Primary Action Button: Continue with Google */}
           <div className="space-y-3">
             <button
               id="google-continue-btn"
@@ -149,6 +304,9 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
                 </>
               )}
             </button>
+
+            {/* Container for Google Identity Services Button if available */}
+            <div ref={gisButtonRef} className="flex justify-center mt-2" />
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 text-center pt-1">
               <Lock className="w-3 h-3 text-emerald-400" />

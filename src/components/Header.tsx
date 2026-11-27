@@ -3,6 +3,7 @@ import { AuthMode, UserProfile } from '../types';
 import { User, ShieldCheck, LogOut, ChevronDown } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { GoogleAuthButton, GoogleGIcon } from './GoogleAuthButton';
+import { isSuperAdminEmail } from '../utils/firebase';
 
 interface HeaderProps {
   user: UserProfile;
@@ -48,7 +49,10 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
-  const isUserAdmin = isAdmin || user.isAdmin || user.emailOrPhone?.toLowerCase() === 'clipxbet@gmail.com';
+  const isUserAdmin = Boolean(
+    (isAdmin || user.isAdmin) &&
+      isSuperAdminEmail(user.googleEmail || user.email || user.emailOrPhone)
+  );
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 px-3 sm:px-6 py-2.5 flex justify-between items-center max-w-7xl mx-auto bg-[#0A0A0B]/90 backdrop-blur-md border-b border-gray-800/80">
@@ -82,16 +86,17 @@ export const Header: React.FC<HeaderProps> = ({
         {/* PWA In-App Install Action */}
         <PWAInstallButton variant="header" />
 
-        {/* Admin Panel Launcher Button if Super Admin */}
+        {/* Admin Panel Launcher Button if Super Admin (rajababum426@gmail.com ONLY) */}
         {isUserAdmin && onOpenAdmin && (
           <button
             onClick={onOpenAdmin}
             id="header-admin-panel-btn"
             title="Open Super Admin Panel"
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#00e5ff]/20 hover:from-emerald-500/30 hover:to-[#00e5ff]/30 border border-emerald-500/50 text-emerald-300 text-xs font-black shadow-[0_0_15px_rgba(16,185,129,0.3)] active:scale-95 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-[#00e5ff]/20 hover:from-emerald-500/30 hover:to-[#00e5ff]/30 border border-emerald-500/50 text-emerald-300 text-xs font-black shadow-[0_0_15px_rgba(16,185,129,0.3)] active:scale-95 transition-all cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Admin Panel</span>
+            <span className="hidden sm:inline">Admin Panel</span>
+            <span className="sm:hidden">Admin</span>
           </button>
         )}
 

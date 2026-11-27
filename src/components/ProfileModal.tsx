@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserProfile } from '../types';
 import { X, User, Wallet, RotateCcw, ShieldCheck, LogOut, Copy, Check, Globe, Zap, ExternalLink } from 'lucide-react';
 import { GoogleGIcon, GoogleAuthButton } from './GoogleAuthButton';
+import { isSuperAdminEmail } from '../utils/firebase';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -32,7 +33,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isUserAdmin = isAdmin || user.isAdmin || user.emailOrPhone?.toLowerCase() === 'clipxbet@gmail.com';
+  const isUserAdmin = Boolean(
+    (isAdmin || user.isAdmin) &&
+      isSuperAdminEmail(user.googleEmail || user.email || user.emailOrPhone)
+  );
 
   const copyAddress = () => {
     if (user.trc20Address) {

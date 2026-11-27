@@ -19,12 +19,12 @@ const PLATFORM_SETTINGS_KEY = 'clipbetx_platform_settings_v2';
 const DEPOSITS_KEY = 'clipbetx_deposits_records_v1';
 const REDEEMED_TX_KEY = 'clipbetx_redeemed_tx_v1';
 
-// Strict Admin Credentials
-export const ADMIN_CREDENTIALS = {
-  email: 'clipxbet@gmail.com',
-  password: 'AI12XCLIP',
-  role: 'super_admin' as const,
-};
+// Strict Super Admin Gmail (Google Sign-In Only)
+export const SUPER_ADMIN_EMAIL = 'rajababum426@gmail.com';
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+}
 
 export const DEFAULT_TRC20_ADDRESS = 'TFPJ85HkAtZ9v4MX3iWrzkCYkfbLCC5L9H';
 export const OFFICIAL_USDT_TRC20_CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
@@ -176,6 +176,11 @@ export function syncFirebaseUserSession(firebaseUser: {
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
+  usdtBalance?: number;
+  vipLevel?: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond';
+  vipProgress?: number;
+  trc20Address?: string;
+  bonusClaimed?: boolean;
 }): UserProfile {
   const users = getRegisteredAccounts();
   const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
@@ -187,13 +192,20 @@ export function syncFirebaseUserSession(firebaseUser: {
       (cleanEmail && u.googleEmail?.toLowerCase() === cleanEmail)
   );
 
-  const isAdmin = cleanEmail === 'clipxbet@gmail.com';
+  const isAdmin = isSuperAdminEmail(cleanEmail);
   const displayName = firebaseUser.displayName || (cleanEmail ? cleanEmail.split('@')[0] : 'ClipBetX Pilot');
 
   if (existing) {
     existing.googleId = firebaseUser.uid;
     existing.googleEmail = cleanEmail;
     existing.authProvider = 'google';
+    if (typeof firebaseUser.usdtBalance === 'number') {
+      existing.usdtBalance = firebaseUser.usdtBalance;
+    }
+    if (firebaseUser.vipLevel) existing.vipLevel = firebaseUser.vipLevel;
+    if (typeof firebaseUser.vipProgress === 'number') existing.vipProgress = firebaseUser.vipProgress;
+    if (firebaseUser.trc20Address) existing.trc20Address = firebaseUser.trc20Address;
+    if (typeof firebaseUser.bonusClaimed === 'boolean') existing.bonusClaimed = firebaseUser.bonusClaimed;
     if (firebaseUser.photoURL) {
       existing.googlePhotoUrl = firebaseUser.photoURL;
       existing.avatarUrl = firebaseUser.photoURL;
@@ -234,16 +246,17 @@ export function syncFirebaseUserSession(firebaseUser: {
 
   // Create new player profile
   const cleanUsername = (cleanEmail ? cleanEmail.split('@')[0] : `pilot_${firebaseUser.uid.slice(-4)}`).replace(/[^a-zA-Z0-9_]/g, '');
+  const initialBalance = typeof firebaseUser.usdtBalance === 'number' ? firebaseUser.usdtBalance : 0.0;
   const newAccount: RegisteredAccount = {
     id: `user_${firebaseUser.uid}`,
     identifier: cleanEmail || firebaseUser.uid,
     username: cleanUsername,
     name: displayName,
-    usdtBalance: 0.0,
-    vipLevel: 'Bronze',
-    vipProgress: 0,
-    trc20Address: DEFAULT_TRC20_ADDRESS,
-    bonusClaimed: false,
+    usdtBalance: initialBalance,
+    vipLevel: firebaseUser.vipLevel || 'Bronze',
+    vipProgress: typeof firebaseUser.vipProgress === 'number' ? firebaseUser.vipProgress : 0,
+    trc20Address: firebaseUser.trc20Address || DEFAULT_TRC20_ADDRESS,
+    bonusClaimed: Boolean(firebaseUser.bonusClaimed),
     kycStatus: 'Verified (Global Tier 1)',
     countryCode: 'INT',
     countryName: 'International (Curacao #8048)',
@@ -267,11 +280,11 @@ export function syncFirebaseUserSession(firebaseUser: {
     email: cleanEmail,
     username: newAccount.username,
     name: newAccount.name,
-    usdtBalance: 0.0,
-    vipLevel: 'Bronze',
-    vipProgress: 0,
-    trc20Address: DEFAULT_TRC20_ADDRESS,
-    bonusClaimed: false,
+    usdtBalance: newAccount.usdtBalance,
+    vipLevel: newAccount.vipLevel,
+    vipProgress: newAccount.vipProgress,
+    trc20Address: newAccount.trc20Address,
+    bonusClaimed: newAccount.bonusClaimed,
     kycStatus: 'Verified (Global Tier 1)',
     countryCode: 'INT',
     countryName: 'International (Curacao #8048)',
@@ -471,35 +484,24 @@ export function syncUserProfile(updatedUser: UserProfile): void {
 }
 
 // ----------------------------------------------------
-// ADMIN AUTHENTICATION & SECURE ACCESS
+// ADMIN AUTHENTICATION & SECURE ACCESS (Google Sign-In Only)
 // ----------------------------------------------------
 
-export function verifyAdminCredentials(
-  identifier: string,
-  pass: string
-): { success: boolean; error?: string; session?: AdminSession } {
-  const cleanEmail = identifier.trim().toLowerCase();
-  const cleanPass = pass.trim();
-
-  if (
-    cleanEmail === ADMIN_CREDENTIALS.email.toLowerCase() &&
-    cleanPass === ADMIN_CREDENTIALS.password
-  ) {
-    const adminSession: AdminSession = {
-      isAuthenticated: true,
-      adminEmail: ADMIN_CREDENTIALS.email,
-      role: 'super_admin',
-      token: 'admin_tok_' + Math.random().toString(36).substring(2) + '_' + Date.now(),
-      loginTime: new Date().toISOString(),
-    };
-    saveAdminSession(adminSession);
-    return { success: true, session: adminSession };
+export function createAdminSessionForGoogleUser(email?: string | null): AdminSession | null {
+  if (!isSuperAdminEmail(email)) {
+    clearAdminSession();
+    return null;
   }
 
-  return {
-    success: false,
-    error: 'Invalid Admin credentials! Only authorized super-admin can sign in.',
+  const adminSession: AdminSession = {
+    isAuthenticated: true,
+    adminEmail: SUPER_ADMIN_EMAIL,
+    role: 'super_admin',
+    token: 'admin_google_' + Date.now(),
+    loginTime: new Date().toISOString(),
   };
+  saveAdminSession(adminSession);
+  return adminSession;
 }
 
 export function saveAdminSession(session: AdminSession): void {
@@ -515,7 +517,7 @@ export function getAdminSession(): AdminSession | null {
     const raw = localStorage.getItem(ADMIN_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.isAuthenticated && parsed.adminEmail === ADMIN_CREDENTIALS.email) {
+    if (parsed && parsed.isAuthenticated && isSuperAdminEmail(parsed.adminEmail)) {
       return parsed;
     }
     return null;

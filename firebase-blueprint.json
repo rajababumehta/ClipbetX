@@ -2,42 +2,168 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "User profile document created upon Google sign-in",
+      "description": "User profile and USDT balance document keyed by Firebase Auth UID",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Firebase Authentication UID"
         },
         "name": {
           "type": "string",
+          "maxLength": 120,
           "description": "User display name from Google account"
         },
         "email": {
           "type": "string",
           "format": "email",
-          "description": "User email address from Google"
+          "maxLength": 254,
+          "description": "Normalized lowercase Google email address"
         },
         "photoURL": {
           "type": "string",
+          "maxLength": 1024,
           "description": "Profile picture URL from Google"
+        },
+        "usdtBalance": {
+          "type": "number",
+          "description": "Current USDT balance in ClipBetX"
+        },
+        "vipLevel": {
+          "type": "string",
+          "enum": ["Bronze", "Silver", "Gold", "Platinum", "Diamond"],
+          "description": "Current VIP tier"
+        },
+        "vipProgress": {
+          "type": "number",
+          "description": "VIP progress percentage from 0 to 100"
+        },
+        "trc20Address": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "User TRC-20 deposit/payout address"
+        },
+        "bonusClaimed": {
+          "type": "boolean",
+          "description": "Whether welcome deposit bonus has been activated"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "Account role"
         },
         "createdAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "ISO timestamp when user account was created"
         },
         "lastLoginAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "ISO timestamp of user's most recent login"
         }
       },
-      "required": ["uid", "name", "email", "createdAt", "lastLoginAt"]
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "usdtBalance",
+        "vipLevel",
+        "vipProgress",
+        "trc20Address",
+        "bonusClaimed",
+        "role",
+        "createdAt",
+        "lastLoginAt"
+      ]
+    },
+    "Transfer": {
+      "title": "Transfer",
+      "description": "Admin-to-user USDT balance transfer record",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique transfer ID"
+        },
+        "toUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Recipient Firebase UID (or empty string if pending first login)"
+        },
+        "toEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Normalized lowercase recipient email address"
+        },
+        "toName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Recipient display name"
+        },
+        "amount": {
+          "type": "number",
+          "description": "USDT amount sent by admin"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional transfer note"
+        },
+        "sentByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Admin email who sent the transfer"
+        },
+        "sentByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Admin Firebase UID"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed"],
+          "description": "Transfer settlement status"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when transfer was created"
+        },
+        "claimedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when pending transfer was claimed"
+        }
+      },
+      "required": [
+        "id",
+        "toUid",
+        "toEmail",
+        "toName",
+        "amount",
+        "note",
+        "sentByEmail",
+        "sentByUid",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": "User",
-      "description": "User profile document storing basic account info keyed by UID"
+      "description": "User profile and USDT wallet document keyed by UID"
+    },
+    "/transfers/{transferId}": {
+      "schema": "Transfer",
+      "description": "Admin-to-user USDT transfers keyed by transferId"
     }
   }
 }
