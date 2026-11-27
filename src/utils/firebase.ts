@@ -212,20 +212,33 @@ export function getFriendlyAuthErrorMessage(errorCode: string): string {
   }
 }
 
+const USER_CANCELLED_POPUP_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+]);
+
 /**
  * Perform Google Sign-In via Firebase Popup
  */
-export async function signInWithGoogle(): Promise<{ user: FirebaseUser; isNewUser: boolean }> {
+export async function signInWithGoogle(): Promise<{
+  user: FirebaseUser | null;
+  isNewUser: boolean;
+  cancelled?: boolean;
+}> {
   try {
     const result = await signInWithPopup(auth, googleProvider);
     const user = result.user;
     const isNewUser = (result as any)?._tokenResponse?.isNewUser ?? false;
-    return { user, isNewUser };
+    return { user, isNewUser, cancelled: false };
   } catch (error: any) {
-    console.error('[Firebase Auth] Sign-in error:', error);
-    const friendlyMsg = getFriendlyAuthErrorMessage(error?.code || '');
+    const code = error?.code || '';
+    if (USER_CANCELLED_POPUP_CODES.has(code)) {
+      return { user: null, isNewUser: false, cancelled: true };
+    }
+    console.warn('[Firebase Auth] Sign-in notice:', code || error?.message);
+    const friendlyMsg = getFriendlyAuthErrorMessage(code);
     const enhancedError = new Error(friendlyMsg);
-    (enhancedError as any).code = error?.code;
+    (enhancedError as any).code = code;
     throw enhancedError;
   }
 }

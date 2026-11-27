@@ -515,7 +515,11 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018]">
+    <div
+      className={`min-h-screen text-gray-200 flex flex-col font-sans selection:bg-[#00e5ff] selection:text-[#001018] ${
+        activeNavTab === 'games' ? 'bg-[#13172B]' : 'bg-[#0A0A0B]'
+      }`}
+    >
       {/* Toast Notification Banner */}
       {toastMessage && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-[#161618] border border-emerald-500 text-white px-4 py-2 rounded-full text-xs font-bold shadow-[0_0_20px_rgba(16,185,129,0.4)] animate-fade-down flex items-center gap-2 max-w-[90vw] text-center">
@@ -543,7 +547,11 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4">
+      <main
+        className={`flex-1 w-full ${
+          activeNavTab === 'games' ? '' : 'max-w-7xl mx-auto px-2 sm:px-4'
+        }`}
+      >
         {activeNavTab === 'games' ? (
           /* Dedicated Aviator Crypto Crash Screen */
           <AviatorPage

@@ -18,6 +18,7 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
 }) => {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [gisAvailable, setGisAvailable] = useState(false);
@@ -26,12 +27,25 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
   const currentDomain = typeof window !== 'undefined' ? window.location.hostname : '';
   const firebaseSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
 
-  // Initialize official Google Identity Services as an auxiliary flow
+  // Initialize official Google Identity Services as an auxiliary flow (handles async script load)
   useEffect(() => {
     const clientId = FIREBASE_OAUTH_CLIENT_ID || (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
-    const gWin = window as any;
+    if (!clientId) return;
 
-    if (clientId && gWin.google?.accounts?.id) {
+    let initialized = false;
+    let pollId: ReturnType<typeof setInterval> | null = null;
+
+    const initGis = () => {
+      if (initialized) return;
+      const gWin = window as any;
+      if (!gWin.google?.accounts?.id) return;
+
+      initialized = true;
+      if (pollId) {
+        clearInterval(pollId);
+        pollId = null;
+      }
+
       try {
         gWin.google.accounts.id.initialize({
           client_id: clientId,
@@ -39,12 +53,13 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
             if (response.credential) {
               setLoading(true);
               setErrorMessage(null);
+              setInfoMessage(null);
               setErrorCode(null);
               try {
                 await signInWithGoogleCredential(response.credential);
                 onSignInSuccess();
               } catch (err: any) {
-                console.error('[GIS Credential Auth] Error:', err);
+                console.warn('[GIS Credential Auth] Notice:', err?.code || err?.message);
                 setErrorMessage(err?.message || 'Failed to authenticate Google credential.');
                 setErrorCode(err?.code || null);
               } finally {
@@ -57,6 +72,7 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
         });
 
         if (gisButtonRef.current) {
+          gisButtonRef.current.innerHTML = '';
           gWin.google.accounts.id.renderButton(gisButtonRef.current, {
             theme: 'outline',
             size: 'large',
@@ -69,6 +85,22 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
       } catch (err) {
         console.warn('[GIS SDK Warning]:', err);
       }
+    };
+
+    initGis();
+    if (!initialized) {
+      pollId = setInterval(initGis, 300);
+      const stopTimeout = setTimeout(() => {
+        if (pollId) {
+          clearInterval(pollId);
+          pollId = null;
+        }
+      }, 6000);
+
+      return () => {
+        if (pollId) clearInterval(pollId);
+        clearTimeout(stopTimeout);
+      };
     }
   }, [onSignInSuccess]);
 
@@ -83,29 +115,37 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
   };
 
   const handleGoogleSignIn = async () => {
+    if (loading) return;
     setErrorMessage(null);
+    setInfoMessage(null);
     setErrorCode(null);
     setLoading(true);
 
     try {
-      await signInWithGoogle();
+      const result = await signInWithGoogle();
+      if (result.cancelled || !result.user) {
+        setInfoMessage(
+          'Sign-in window was closed before finishing. Click "Continue with Google" to try again.'
+        );
+        return;
+      }
       onSignInSuccess();
     } catch (err: any) {
-      console.error('[GoogleLoginPage] Sign-in error:', err);
       const code = err?.code || '';
+      console.warn('[GoogleLoginPage] Sign-in notice:', code || err?.message);
       setErrorCode(code);
       setErrorMessage(
         err?.message ||
           'Failed to sign in with Google. Please check your browser popup settings and try again.'
       );
 
-      // If domain unauthorized and GIS is available, trigger GIS prompt as alternative
-      if (code === 'auth/unauthorized-domain') {
+      // If domain unauthorized or popup blocked and GIS is available, trigger GIS prompt as alternative
+      if (code === 'auth/unauthorized-domain' || code === 'auth/popup-blocked') {
         const gWin = window as any;
         if (gWin.google?.accounts?.id) {
           try {
             gWin.google.accounts.id.prompt();
-          } catch (e) {
+          } catch {
             // ignore
           }
         }
@@ -263,6 +303,15 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
                 </button>
               </div>
             </div>
+          ) : infoMessage ? (
+            /* Friendly Cancelled Popup Notice */
+            <div className="mb-5 p-3.5 rounded-xl bg-amber-950/30 border border-amber-500/35 text-amber-200 text-xs flex items-start gap-2.5 animate-fadeIn">
+              <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="font-semibold text-amber-300">Sign-In Cancelled</p>
+                <p className="mt-0.5 text-amber-200/90 leading-relaxed">{infoMessage}</p>
+              </div>
+            </div>
           ) : null}
 
           {/* Primary Action Button: Continue with Google */}
@@ -306,7 +355,12 @@ export const GoogleLoginPage: React.FC<GoogleLoginPageProps> = ({
             </button>
 
             {/* Container for Google Identity Services Button if available */}
-            <div ref={gisButtonRef} className="flex justify-center mt-2" />
+            {gisAvailable && (
+              <p className="text-[10px] uppercase tracking-wider text-gray-500 text-center pt-1">
+                or quick Google sign-in
+              </p>
+            )}
+            <div ref={gisButtonRef} className="flex justify-center mt-1" />
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 text-center pt-1">
               <Lock className="w-3 h-3 text-emerald-400" />
