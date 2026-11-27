@@ -23,7 +23,6 @@ import { DepositModal } from './components/DepositModal';
 import { JurisdictionModal } from './components/JurisdictionModal';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { Plane } from 'lucide-react';
 import {
   getActiveSession,
   syncUserProfile,
@@ -53,11 +52,6 @@ import {
 } from './utils/firebase';
 
 export default function App() {
-  // Authentication loading state while verifying Firebase Auth session (skip blocking splash if returning user already cached)
-  const [authLoading, setAuthLoading] = useState<boolean>(() => {
-    const saved = getActiveSession();
-    return !(saved && saved.isLoggedIn);
-  });
 
   // Global User State initialized from Persistent Storage Session
   const [user, setUser] = useState<UserProfile>(() => {
@@ -115,14 +109,6 @@ export default function App() {
     let unsubProfile: (() => void) | null = null;
     let unsubTransfers: (() => void) | null = null;
     let isMounted = true;
-    let authResolved = false;
-
-    // Never leave users stuck on "Checking Google Authentication..." on slow mobile networks
-    const authSafetyTimer = setTimeout(() => {
-      if (isMounted && !authResolved) {
-        setAuthLoading(false);
-      }
-    }, 1500);
 
     const cleanupFirestoreListeners = () => {
       if (unsubProfile) {
@@ -137,14 +123,12 @@ export default function App() {
 
     // Subscribe to Firebase Auth state
     const unsubscribe = onFirebaseAuthStateChange(async (firebaseUser) => {
-      authResolved = true;
-      clearTimeout(authSafetyTimer);
       cleanupFirestoreListeners();
 
       if (firebaseUser) {
         const isStrictAdmin = isSuperAdminEmail(firebaseUser.email) && firebaseUser.emailVerified;
 
-        // 1. Immediately hydrate local session & unblock UI without waiting on slow Firestore network calls
+        // 1. Immediately hydrate local session without blocking UI
         const initialSynced = syncFirebaseUserSession({
           uid: firebaseUser.uid,
           email: firebaseUser.email,
@@ -162,7 +146,6 @@ export default function App() {
           setAdminSession(null);
           setAdminPanelOpen(false);
         }
-        setAuthLoading(false);
 
         // 2. Sync with Firestore in background & attach real-time listeners
         try {
@@ -267,13 +250,11 @@ export default function App() {
           countryName: 'International (Curacao #8048)',
           isAllowedJurisdiction: true,
         });
-        if (isMounted) setAuthLoading(false);
       }
     });
 
     return () => {
       isMounted = false;
-      clearTimeout(authSafetyTimer);
       cleanupFirestoreListeners();
       unsubscribe();
     };
@@ -478,33 +459,7 @@ export default function App() {
     }
   };
 
-  // 1. Loading State while checking authentication
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-[#0A0A0B] flex flex-col items-center justify-center text-white px-4 selection:bg-[#00e5ff] selection:text-[#001018]">
-        <div className="relative mb-6">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#e11d48] to-[#f97316] flex items-center justify-center shadow-[0_0_35px_rgba(225,29,72,0.4)]">
-            <Plane className="w-8 h-8 text-white -rotate-45 animate-pulse" />
-          </div>
-          <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400 flex items-center justify-center">
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-          </div>
-        </div>
-
-        <h2 className="text-2xl font-black tracking-tight text-white flex items-center gap-1.5">
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00e5ff] via-[#10b981] to-[#ffd700]">
-            ClipBetX
-          </span>
-        </h2>
-        <p className="text-xs text-gray-400 mt-2 flex items-center gap-2">
-          <span className="w-3.5 h-3.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
-          Checking Google Authentication...
-        </p>
-      </div>
-    );
-  }
-
-  // 2. Unauthenticated State: Show Google Sign-In Page (Protects all app pages)
+  // 1. Unauthenticated State: Show Google Sign-In Page directly (no checking screen)
   if (!user.isLoggedIn) {
     return (
       <>
