@@ -2,14 +2,13 @@ import { registerSW } from 'virtual:pwa-register';
 
 export function initPWA() {
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-    const updateSW = registerSW({
+    registerSW({
       immediate: true,
       onNeedRefresh() {
-        console.log('[PWA] New content available, automatically refreshing...');
-        updateSW(true);
+        // Allow new service worker to activate cleanly on next navigation without forcing an unexpected reload loop
       },
       onOfflineReady() {
-        console.log('[PWA] App ready for offline Aviator flight simulation and cached storage.');
+        // Cached assets ready for offline play
       },
       onRegisterError(error: unknown) {
         console.warn('[PWA] Service worker registration error:', error);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { UserProfile } from '../types';
-import { History, User, Coins, CircleDollarSign, X, Check, ShieldCheck } from 'lucide-react';
+import { History, User, Coins, CircleDollarSign, X, Check, ShieldCheck, Wallet, Plus } from 'lucide-react';
 import { triggerTelegramHaptic } from '../utils/telegram';
 import { soundFX } from '../utils/soundFX';
 
@@ -1007,8 +1007,34 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
           </div>
         )}
 
+        {/* Top Balance Bar */}
+        <div className="px-3 pt-2.5">
+          <div className="h-10 px-3 rounded-lg bg-[#1B203B] border border-[#262D52] flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs text-gray-300 font-semibold whitespace-nowrap">
+              <Wallet className="w-4 h-4 text-[#FF7200]" />
+              <span>Balance:</span>
+              <span className="text-sm font-extrabold text-white tabular-nums">
+                {(user?.usdtBalance ?? 0).toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{' '}
+                <span className="text-xs font-bold text-[#FF8C2E]">USDT</span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenDeposit}
+              className="px-2.5 py-1 rounded-md bg-[#FF7200] hover:bg-[#FF811C] text-white text-[11px] font-bold uppercase flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3 h-3 stroke-[3]" />
+              <span>Deposit</span>
+            </button>
+          </div>
+        </div>
+
         {/* Top Bar: T&C | HISTORY */}
-        <div className="grid grid-cols-2 gap-2.5 px-3 pt-2.5 pb-1.5">
+        <div className="grid grid-cols-2 gap-2.5 px-3 pt-2 pb-1.5">
           <button
             type="button"
             onClick={() => setTcModalOpen(true)}

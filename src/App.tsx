@@ -53,8 +53,11 @@ import {
 } from './utils/firebase';
 
 export default function App() {
-  // Authentication loading state while verifying Firebase Auth session
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  // Authentication loading state while verifying Firebase Auth session (skip blocking splash if returning user already cached)
+  const [authLoading, setAuthLoading] = useState<boolean>(() => {
+    const saved = getActiveSession();
+    return !(saved && saved.isLoggedIn);
+  });
 
   // Global User State initialized from Persistent Storage Session
   const [user, setUser] = useState<UserProfile>(() => {
@@ -112,6 +115,14 @@ export default function App() {
     let unsubProfile: (() => void) | null = null;
     let unsubTransfers: (() => void) | null = null;
     let isMounted = true;
+    let authResolved = false;
+
+    // Never leave users stuck on "Checking Google Authentication..." on slow mobile networks
+    const authSafetyTimer = setTimeout(() => {
+      if (isMounted && !authResolved) {
+        setAuthLoading(false);
+      }
+    }, 1500);
 
     const cleanupFirestoreListeners = () => {
       if (unsubProfile) {
@@ -126,15 +137,38 @@ export default function App() {
 
     // Subscribe to Firebase Auth state
     const unsubscribe = onFirebaseAuthStateChange(async (firebaseUser) => {
+      authResolved = true;
+      clearTimeout(authSafetyTimer);
       cleanupFirestoreListeners();
 
       if (firebaseUser) {
+        const isStrictAdmin = isSuperAdminEmail(firebaseUser.email) && firebaseUser.emailVerified;
+
+        // 1. Immediately hydrate local session & unblock UI without waiting on slow Firestore network calls
+        const initialSynced = syncFirebaseUserSession({
+          uid: firebaseUser.uid,
+          email: firebaseUser.email,
+          displayName: firebaseUser.displayName,
+          photoURL: firebaseUser.photoURL,
+        });
+        if (!isMounted) return;
+
+        setUser({ ...initialSynced, isAdmin: isStrictAdmin });
+        if (isStrictAdmin) {
+          const sess = createAdminSessionForGoogleUser(firebaseUser.email);
+          setAdminSession(sess);
+        } else {
+          clearAdminSession();
+          setAdminSession(null);
+          setAdminPanelOpen(false);
+        }
+        setAuthLoading(false);
+
+        // 2. Sync with Firestore in background & attach real-time listeners
         try {
-          // Sync with Firestore collection users/{uid} & auto-claim any pending admin transfers
           const { profile: fsProfile, claimedAmount } = await syncUserProfileWithFirestore(firebaseUser);
           if (!isMounted) return;
 
-          // Sync with local player profile using authoritative Firestore balance/VIP fields
           const synced = syncFirebaseUserSession({
             uid: firebaseUser.uid,
             email: firebaseUser.email,
@@ -146,18 +180,7 @@ export default function App() {
             trc20Address: fsProfile.trc20Address,
             bonusClaimed: fsProfile.bonusClaimed,
           });
-
-          const isStrictAdmin = isSuperAdminEmail(firebaseUser.email) && firebaseUser.emailVerified;
           setUser({ ...synced, isAdmin: isStrictAdmin });
-
-          if (isStrictAdmin) {
-            const sess = createAdminSessionForGoogleUser(firebaseUser.email);
-            setAdminSession(sess);
-          } else {
-            clearAdminSession();
-            setAdminSession(null);
-            setAdminPanelOpen(false);
-          }
 
           if (claimedAmount > 0) {
             showToast(`🎁 Received +$${claimedAmount.toFixed(2)} USDT from Admin!`);
@@ -223,7 +246,7 @@ export default function App() {
             }
           );
         } catch (err) {
-          console.error('[ClipBetX Auth] Error syncing user on state change:', err);
+          console.warn('[ClipBetX Auth] Background Firestore sync notice:', err);
         }
       } else {
         clearActiveSession();
@@ -244,12 +267,13 @@ export default function App() {
           countryName: 'International (Curacao #8048)',
           isAllowedJurisdiction: true,
         });
+        if (isMounted) setAuthLoading(false);
       }
-      if (isMounted) setAuthLoading(false);
     });
 
     return () => {
       isMounted = false;
+      clearTimeout(authSafetyTimer);
       cleanupFirestoreListeners();
       unsubscribe();
     };
