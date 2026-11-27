@@ -998,7 +998,7 @@ export const AviatorPage: React.FC<AviatorPageProps> = ({
   };
 
   return (
-    <div id="aviator-dedicated-page" className="min-h-screen w-full bg-[#13172B] pt-14 pb-20">
+    <div id="aviator-dedicated-page" className="min-h-screen w-full bg-[#13172B] pt-1 pb-20">
       <div className="max-w-md mx-auto">
         {/* Inline Balance Alert */}
         {inlineNotice && (

@@ -506,24 +506,26 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Fixed Header with Profile and Logout */}
-      <Header
-        user={user}
-        isAdmin={isStrictAdmin}
-        onOpenAdmin={() => {
-          if (isStrictAdmin) setAdminPanelOpen(true);
-        }}
-        onOpenAuth={handleOpenAuth}
-        onLogout={handleLogout}
-        onNavigateHome={() => {
-          setActiveNavTab('home');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onOpenBonus={() => setBonusModalOpen(true)}
-        onOpenDeposit={() => setDepositModalOpen(true)}
-        onOpenProfile={() => setProfileModalOpen(true)}
-        onOpenCompliance={() => setComplianceModalOpen(true)}
-      />
+      {/* Top Fixed Header with Profile and Logout (hidden in Aviator section) */}
+      {activeNavTab !== 'games' && (
+        <Header
+          user={user}
+          isAdmin={isStrictAdmin}
+          onOpenAdmin={() => {
+            if (isStrictAdmin) setAdminPanelOpen(true);
+          }}
+          onOpenAuth={handleOpenAuth}
+          onLogout={handleLogout}
+          onNavigateHome={() => {
+            setActiveNavTab('home');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenBonus={() => setBonusModalOpen(true)}
+          onOpenDeposit={() => setDepositModalOpen(true)}
+          onOpenProfile={() => setProfileModalOpen(true)}
+          onOpenCompliance={() => setComplianceModalOpen(true)}
+        />
+      )}
 
       {/* Main Content Area */}
       <main
